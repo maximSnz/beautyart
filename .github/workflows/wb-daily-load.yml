@@ -7,6 +7,8 @@ on:
   workflow_run:
     workflows: [wb-products-sync]
     types: [completed]
+  schedule:
+    - cron: '0 3 * * *'   # 03:00 UTC = 06:00 Мск — запасной запуск: GitHub иногда пропускает плановые (30.11 цепочка не стартовала). Загрузка идемпотентна — день перезаписывается целиком
   workflow_dispatch:
     inputs:
       day:
@@ -33,7 +35,7 @@ on:
 concurrency: wb-daily-load
 jobs:
   load:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
