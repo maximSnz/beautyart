@@ -3,21 +3,40 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '0 22 * * *'   # 22:00 UTC = 01:00 Мск, раз в сутки: GitHub задерживает плановые запуски на часы — встаём в очередь раньше
+    - cron: '0 3 * * *'    # 03:00 UTC = 06:00 Мск — запасной запуск, если ночная цепочка пропущена; шаг guard пропускает его, когда синхронизация уже прошла
+permissions:
+  contents: read
+  actions: read
+concurrency: ozon-products-sync
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
+      - name: Запасной запуск — пропустить, если синхронизация уже идёт или прошла
+        id: guard
+        if: github.event_name == 'schedule' && github.event.schedule == '0 3 * * *'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          since=$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          n=$(gh run list --repo "$GITHUB_REPOSITORY" -w ozon-products-sync.yml -L 50 --json databaseId,status,conclusion,createdAt 2>/dev/null | jq --argjson rid "$GITHUB_RUN_ID" --arg since "$since" '[.[]|select(.databaseId!=$rid)|select((.status=="in_progress" or .status=="queued" or .conclusion=="success") and .createdAt>$since)]|length' 2>/dev/null || echo 0)
+          n=${n:-0}; echo "Прогонов за 12 ч (кроме текущего): $n"
+          [ "$n" -gt 0 ] && echo "skip=1" >> "$GITHUB_OUTPUT" || echo "skip=0" >> "$GITHUB_OUTPUT"
       # день заказа по UTC кончается в 03:00 Мск — раньше 03:05 Мск ждём, иначе ночная загрузка возьмёт неполный вчерашний день
       - name: Wait until 03:05 Msk
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' && steps.guard.outputs.skip != '1'
         run: |
           if [ "$(date -u +%H)" -ge 21 ]; then
             s=$(( $(date -u -d 'tomorrow 00:05' +%s) - $(date -u +%s) )); echo "Ждём $((s/60)) мин до 03:05 Мск"; sleep $s
           fi
       - uses: actions/checkout@v4
+        if: steps.guard.outputs.skip != '1'
       - uses: actions/setup-node@v4
+        if: steps.guard.outputs.skip != '1'
         with: { node-version: '20' }
       - name: Sync Ozon -> Supabase
+        if: steps.guard.outputs.skip != '1'
         run: node scripts/ozon_to_supabase.mjs
         env:
           OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
