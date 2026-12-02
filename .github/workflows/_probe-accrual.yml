@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
-      - name: accrual/postings по номерам из by-day
+      - name: accrual/postings — структура ответа
         env:
           OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
           OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
@@ -27,17 +27,6 @@ jobs:
           const keys=o=>JSON.stringify(Object.fromEntries(Object.entries(o||{}).map(([k,v])=>[k,kind(v)])));
           const cnt=a=>a.reduce((m,x)=>{m[x]=(m[x]||0)+1;return m;},{});
 
-          async function call(path,body,label){
-            for(let a=0;a<6;a++){
-              const r=await fetch('https://api-seller.ozon.ru'+path,{method:'POST',headers:H,body:JSON.stringify(body)});
-              const t=await r.text(); let j=null; try{j=JSON.parse(t);}catch(e){}
-              if(r.status===200){console.log(label,'-> OK');return j;}
-              if(r.status===429||/rate limit/i.test(j?.message||'')){await sleep(3000*(a+1));continue;}
-              console.log(label,'-> HTTP',r.status,JSON.stringify(j||t.slice(0,150)));return null;
-            }
-            console.log(label,'-> нет ответа');return null;
-          }
-
           let acc=[],last_id='';
           for(let pg=0;pg<500;pg++){
             const j=await (await fetch('https://api-seller.ozon.ru/v1/finance/accrual/by-day',{method:'POST',headers:H,body:JSON.stringify(last_id?{date:D,last_id}:{date:D})})).json();
@@ -45,22 +34,19 @@ jobs:
             acc=acc.concat(j.accruals||[]); last_id=j.last_id||''; if(!last_id)break; await sleep(250);
           }
           const units=[...new Set(acc.filter(a=>a.accrued_category==='POSTING').map(a=>String(a.unit_number||'')).filter(Boolean))].slice(0,3);
-          console.log('взято отправлений:',units.length);
           await sleep(2000);
-
-          const variants=[
-            ['posting_numbers', {posting_numbers:units, page:1, page_size:100}],
-            ['filter.posting_number(list)', {filter:{posting_number:units}, page:1, page_size:100}],
-            ['posting_number(singular)', {posting_number:units[0], page:1, page_size:100}],
-          ];
-          for(const [label,body] of variants){
-            const j=await call('/v1/finance/accrual/postings',body,label);
-            if(j && j.result){
-              const ops=j.result.operations||[];
-              console.log(label,': операций',ops.length,'| поля:',keys(ops[0]));
-              console.log(label,': operation_type -> count:',JSON.stringify(cnt(ops.map(o=>o.operation_type))));
-            }
-            await sleep(1500);
+          const r=await fetch('https://api-seller.ozon.ru/v1/finance/accrual/postings',{method:'POST',headers:H,body:JSON.stringify({posting_numbers:units,page:1,page_size:100})});
+          const j=await r.json();
+          console.log('HTTP',r.status);
+          console.log('верхние ключи ответа:',JSON.stringify(Object.keys(j||{})));
+          console.log('типы верхних полей:',keys(j));
+          const res=j?.result;
+          if(res){
+            console.log('ключи result:',JSON.stringify(Object.keys(res)));
+            const ops=res.operations||res.postings||[];
+            console.log('элементов:',ops.length);
+            console.log('поля элемента (пример):',keys(ops[0]));
+            console.log('operation_type -> count:',JSON.stringify(cnt(ops.map(o=>o.operation_type))));
           }
           JS
           node probe.mjs
