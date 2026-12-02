@@ -1,6 +1,6 @@
 name: probe-accrual
 # ВРЕМЕННЫЙ диагностический workflow (удалить после разбора).
-# Печатает в лог только СТРУКТУРУ ответа /v1/finance/accrual/by-day (имена полей и их наличие),
+# Печатает в лог только СТРУКТУРУ ответа /v1/finance/accrual/by-day (имена полей, type_id, справочник типов),
 # без сумм и бизнес-данных. Репозиторий публичный.
 on:
   workflow_dispatch:
@@ -26,6 +26,11 @@ jobs:
           const D=process.env.DAY;
           const num=v=>Number(v?.amount??v??0);
           const kind=v=>v===null?'null':v===undefined?'undefined':Array.isArray(v)?'array':typeof v==='object'?'object':typeof v;
+          const keys=o=>JSON.stringify(Object.fromEntries(Object.entries(o||{}).map(([k,v])=>[k,kind(v)])));
+
+          // справочник типов начислений (имена — не секрет)
+          const tr=await (await fetch('https://api-seller.ozon.ru/v1/finance/accrual/types',{method:'POST',headers:H,body:'{}'})).json();
+          console.log('accrual/types:',JSON.stringify((tr.accrual_types||[]).map(t=>({id:t.id,name:t.name,ru:t.description}))));
 
           let acc=[], last_id='', pages=0;
           for(let pg=0;pg<500;pg++){
@@ -37,31 +42,45 @@ jobs:
             if(!last_id)break;
             await new Promise(s=>setTimeout(s,300));
           }
-          console.log('день:',D,'| страниц:',pages,'| записей accruals:',acc.length);
-
+          console.log('день:',D,'| страниц:',pages,'| accruals:',acc.length);
           const cat={}; for(const a of acc){const k=a.accrued_category||'(нет)';cat[k]=(cat[k]||0)+1;}
           console.log('accrued_category:',JSON.stringify(cat));
 
-          const postings=acc.filter(a=>a.accrued_category==='POSTING');
-          // верхнеуровневые поля записи accrual
-          console.log('поля accrual (пример):',JSON.stringify(Object.fromEntries(Object.entries(postings[0]||{}).map(([k,v])=>[k,kind(v)]))));
-          // поля posting
-          console.log('поля posting (пример):',JSON.stringify(Object.fromEntries(Object.entries(postings[0]?.posting||{}).map(([k,v])=>[k,kind(v)]))));
-          // поля commission
-          const c0=postings[0]?.posting?.products?.[0]?.commission;
-          console.log('поля commission (пример):',JSON.stringify(Object.fromEntries(Object.entries(c0||{}).map(([k,v])=>[k,kind(v)]))));
+          const typCount=(arr,get)=>{const m={};for(const x of arr){for(const t of get(x)||[]){m[t]=(m[t]||0)+1;}}return m;};
 
-          // сколько постинговых товаров и у скольких каждое поле НЕ нулевое
-          const fields=['sale_price','sale_commission','sale_amount','seller_price','commission_ratio','standard_fee','bonus','coinvestment','amount','total','price_per_instance','quantity'];
-          const nz={}, present={}; let prodTotal=0;
-          for(const a of postings)for(const pr of (a.posting?.products||[])){
-            prodTotal++; const c=pr.commission||{};
-            for(const f of fields){ if(f in c){ present[f]=(present[f]||0)+1; if(num(c[f])!==0) nz[f]=(nz[f]||0)+1; } }
-          }
-          console.log('товаров в постингах:',prodTotal);
-          console.log('поле присутствует у N товаров:',JSON.stringify(present));
-          console.log('поле НЕ нулевое у N товаров:',JSON.stringify(nz));
-          console.log('есть ли item_fees (ITEM):',acc.filter(a=>a.accrued_category==='ITEM').length);
-          console.log('NON_ITEM/прочие:',acc.filter(a=>!['POSTING','ITEM'].includes(a.accrued_category)).length);
+          // ITEM: структура и типы
+          const item=acc.filter(a=>a.accrued_category==='ITEM');
+          const it0=item[0]||{};
+          console.log('ITEM: поля item_fees (пример):',keys(it0.item_fees));
+          const fee0=it0.item_fees?.fees?.[0];
+          console.log('ITEM: поля элемента fees (пример):',keys(fee0));
+          const sub0=fee0?.fees?.[0];
+          console.log('ITEM: поля вложенного fees[] (пример):',keys(sub0));
+          console.log('ITEM: ключи верхнего уровня пример:',Object.keys(it0).join(','));
+          const itemTypes=typCount(item, a=>(a.item_fees?.fees||[]).flatMap(f=>(f.fees||[]).map(s=>s.type_id)));
+          console.log('ITEM: type_id -> count:',JSON.stringify(itemTypes));
+          const itemTypesFlat=typCount(item, a=>(a.item_fees?.fees||[]).map(f=>f.type_id));
+          console.log('ITEM: type_id на уровне fees (без вложенности) -> count:',JSON.stringify(itemTypesFlat));
+
+          // NON_ITEM
+          const non=acc.filter(a=>!['POSTING','ITEM'].includes(a.accrued_category));
+          console.log('NON_ITEM: поля non_item_fee (пример):',keys(non[0]?.non_item_fee));
+
+          // POSTING: сервисы доставки по типам
+          const post=acc.filter(a=>a.accrued_category==='POSTING');
+          const deliv=typCount(post, a=>(a.posting?.products||[]).flatMap(pr=>(pr.delivery?.services||[]).map(s=>s.type_id)));
+          console.log('POSTING: delivery type_id -> count:',JSON.stringify(deliv));
+
+          // сравнение сумм sale_amount / sale_price / seller_price — только СЧЁТЧИКИ отличий, без сумм
+          let nDiffAmtPrice=0,nEqAmtPrice=0,nDiffSellerPrice=0,nDiffSellerAmt=0,cnt=0;
+          for(const a of post){for(const pr of (a.posting?.products||[])){const c=pr.commission; if(!c)continue; cnt++;
+            const sp=num(c.sale_price), sa=num(c.sale_amount), se=num(c.seller_price);
+            if(sa!==sp)nDiffAmtPrice++;else nEqAmtPrice++;
+            if(se!==sp)nDiffSellerPrice++;
+            if(se!==sa)nDiffSellerAmt++;
+          }}
+          console.log('товаров с commission:',cnt,
+            '| sale_amount<>sale_price:',nDiffAmtPrice,'| sale_amount==sale_price:',nEqAmtPrice,
+            '| seller_price<>sale_price:',nDiffSellerPrice,'| seller_price<>sale_amount:',nDiffSellerAmt);
           JS
           node probe.mjs
