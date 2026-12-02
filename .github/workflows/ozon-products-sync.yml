@@ -1,9 +1,15 @@
 name: ozon-products-sync
 on:
   workflow_dispatch:
+    inputs:
+      guard:
+        description: 'Пропустить запуск, если успешная синхронизация уже была за последние 12 ч (1 — да)'
+        type: choice
+        options: ['0', '1']
+        default: '0'
   schedule:
     - cron: '0 22 * * *'   # 22:00 UTC = 01:00 Мск, раз в сутки: GitHub задерживает плановые запуски на часы — встаём в очередь раньше
-    - cron: '0 3 * * *'    # 03:00 UTC = 06:00 Мск — запасной запуск, если ночная цепочка пропущена; шаг guard пропускает его, когда синхронизация уже прошла
+    - cron: '0 3 * * *'    # 03:00 UTC = 06:00 Мск — запасной запуск, если ночная цепочка пропущена; шаг guard пропускает его, когда синхронизация уже прошла. Плюс внешний запуск pg_cron (06:00 Мск) с guard=1 — страховка от задержек планировщика GitHub
 permissions:
   contents: read
   actions: read
@@ -12,9 +18,9 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - name: Запасной запуск — пропустить, если синхронизация уже идёт или прошла
+      - name: Пропустить, если синхронизация уже идёт или прошла за 12 ч
         id: guard
-        if: github.event_name == 'schedule' && github.event.schedule == '0 3 * * *'
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.guard == '1')
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

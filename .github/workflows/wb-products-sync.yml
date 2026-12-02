@@ -2,9 +2,15 @@ name: wb-products-sync
 # Карточки и размеры WB → wb_products (база ИП). Пишет только поля WB; поля закупки ведёт wb-products.html.
 on:
   workflow_dispatch:
+    inputs:
+      guard:
+        description: 'Пропустить запуск, если успешная синхронизация уже была за последние 12 ч (1 — да)'
+        type: choice
+        options: ['0', '1']
+        default: '0'
   schedule:
     - cron: '15 21 * * *'   # 21:15 UTC = 00:15 Мск: GitHub задерживает плановые запуски на часы — встаём в очередь сразу после конца дня по Москве (день WB — по Мск), за ним wb-daily-load
-    - cron: '0 3 * * *'     # 03:00 UTC = 06:00 Мск — запасной запуск, если ночная цепочка пропущена; шаг guard пропускает его, когда синхронизация уже прошла
+    - cron: '0 3 * * *'     # 03:00 UTC = 06:00 Мск — запасной запуск, если ночная цепочка пропущена; шаг guard пропускает его, когда синхронизация уже прошла. Плюс внешний запуск pg_cron (06:00 Мск) с guard=1 — страховка от задержек планировщика GitHub
 permissions:
   contents: read
   actions: read
@@ -13,9 +19,9 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - name: Запасной запуск — пропустить, если синхронизация уже идёт или прошла
+      - name: Пропустить, если синхронизация уже идёт или прошла за 12 ч
         id: guard
-        if: github.event_name == 'schedule' && github.event.schedule == '0 3 * * *'
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.guard == '1')
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
