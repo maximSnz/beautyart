@@ -29,17 +29,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
-      - name: Запасной запуск — пропустить, если загрузка уже идёт или прошла
+      - name: Пропустить, если загрузка уже прошла или products-sync ничего не синхронизировал
         id: guard
-        if: github.event_name == 'schedule' && github.event.schedule == '0 3 * * *'
+        if: github.event_name == 'workflow_run' || (github.event_name == 'schedule' && github.event.schedule == '0 3 * * *')
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          since=$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          n=$(gh run list --repo "$GITHUB_REPOSITORY" -w ozon-daily-load.yml -L 50 --json databaseId,status,conclusion,createdAt 2>/dev/null | jq --argjson rid "$GITHUB_RUN_ID" --arg since "$since" '[.[]|select(.databaseId!=$rid)|select((.status=="in_progress" or .status=="queued" or .conclusion=="success") and .createdAt>$since)]|length' 2>/dev/null || echo 0)
-          n=${n:-0}; echo "Прогонов за 12 ч (кроме текущего): $n"
-          [ "$n" -gt 0 ] && echo "skip=1" >> "$GITHUB_OUTPUT" || echo "skip=0" >> "$GITHUB_OUTPUT"
+          skip=0
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            rid="${{ github.event.workflow_run.id }}"
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/jobs" --jq '[.jobs[].steps[]|select(.conclusion=="skipped")|select(.name|test("Sync"))]|length' 2>/dev/null || echo 0)
+            echo "Пропущено шагов синхронизации в запуске products-sync $rid: ${n:-0}"
+            [ "${n:-0}" -gt 0 ] && skip=1
+          else
+            since=$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+            n=$(gh run list --repo "$GITHUB_REPOSITORY" -w ozon-daily-load.yml -L 50 --json databaseId,status,conclusion,createdAt 2>/dev/null | jq --argjson rid "$GITHUB_RUN_ID" --arg since "$since" '[.[]|select(.databaseId!=$rid)|select((.status=="in_progress" or .status=="queued" or .conclusion=="success") and .createdAt>$since)]|length' 2>/dev/null || echo 0)
+            n=${n:-0}; echo "Прогонов за 12 ч (кроме текущего): $n"
+            [ "$n" -gt 0 ] && skip=1
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         if: steps.guard.outputs.skip != '1'
       - uses: actions/setup-node@v4
