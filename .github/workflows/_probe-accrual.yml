@@ -1,0 +1,67 @@
+name: probe-accrual
+# ВРЕМЕННЫЙ диагностический workflow (удалить после разбора).
+# Печатает в лог только СТРУКТУРУ ответа /v1/finance/accrual/by-day (имена полей и их наличие),
+# без сумм и бизнес-данных. Репозиторий публичный.
+on:
+  workflow_dispatch:
+    inputs:
+      day:
+        description: 'День ГГГГ-ММ-ДД'
+        required: true
+        default: '2026-12-01'
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Структура accrual/by-day
+        env:
+          OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
+          OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
+          DAY: ${{ github.event.inputs.day }}
+        run: |
+          cat > probe.mjs <<'JS'
+          const H={'Client-Id':process.env.OZON_CLIENT_ID,'Api-Key':process.env.OZON_API_KEY,'Content-Type':'application/json'};
+          const D=process.env.DAY;
+          const num=v=>Number(v?.amount??v??0);
+          const kind=v=>v===null?'null':v===undefined?'undefined':Array.isArray(v)?'array':typeof v==='object'?'object':typeof v;
+
+          let acc=[], last_id='', pages=0;
+          for(let pg=0;pg<500;pg++){
+            const r=await fetch('https://api-seller.ozon.ru/v1/finance/accrual/by-day',
+              {method:'POST',headers:H,body:JSON.stringify(last_id?{date:D,last_id}:{date:D})});
+            const j=await r.json();
+            if(j.code && j.message){console.log('API error:',j.code,j.message);break;}
+            acc=acc.concat(j.accruals||[]); last_id=j.last_id||''; pages++;
+            if(!last_id)break;
+            await new Promise(s=>setTimeout(s,300));
+          }
+          console.log('день:',D,'| страниц:',pages,'| записей accruals:',acc.length);
+
+          const cat={}; for(const a of acc){const k=a.accrued_category||'(нет)';cat[k]=(cat[k]||0)+1;}
+          console.log('accrued_category:',JSON.stringify(cat));
+
+          const postings=acc.filter(a=>a.accrued_category==='POSTING');
+          // верхнеуровневые поля записи accrual
+          console.log('поля accrual (пример):',JSON.stringify(Object.fromEntries(Object.entries(postings[0]||{}).map(([k,v])=>[k,kind(v)]))));
+          // поля posting
+          console.log('поля posting (пример):',JSON.stringify(Object.fromEntries(Object.entries(postings[0]?.posting||{}).map(([k,v])=>[k,kind(v)]))));
+          // поля commission
+          const c0=postings[0]?.posting?.products?.[0]?.commission;
+          console.log('поля commission (пример):',JSON.stringify(Object.fromEntries(Object.entries(c0||{}).map(([k,v])=>[k,kind(v)]))));
+
+          // сколько постинговых товаров и у скольких каждое поле НЕ нулевое
+          const fields=['sale_price','sale_commission','sale_amount','seller_price','commission_ratio','standard_fee','bonus','coinvestment','amount','total','price_per_instance','quantity'];
+          const nz={}, present={}; let prodTotal=0;
+          for(const a of postings)for(const pr of (a.posting?.products||[])){
+            prodTotal++; const c=pr.commission||{};
+            for(const f of fields){ if(f in c){ present[f]=(present[f]||0)+1; if(num(c[f])!==0) nz[f]=(nz[f]||0)+1; } }
+          }
+          console.log('товаров в постингах:',prodTotal);
+          console.log('поле присутствует у N товаров:',JSON.stringify(present));
+          console.log('поле НЕ нулевое у N товаров:',JSON.stringify(nz));
+          console.log('есть ли item_fees (ITEM):',acc.filter(a=>a.accrued_category==='ITEM').length);
+          console.log('NON_ITEM/прочие:',acc.filter(a=>!['POSTING','ITEM'].includes(a.accrued_category)).length);
+          JS
+          node probe.mjs
