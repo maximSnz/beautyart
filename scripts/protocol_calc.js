@@ -176,9 +176,10 @@ async function load(api,{today,m1,bKey,aRange,bRange}){
   });
   const out=famGroups(units,C);
   // выручка юрлица вчера — все товары (и без плана)
-  const revAllY=salesDays[C.iy].reduce((s,x)=>s+Number(x.revenue||0),0);
+  const revByDay=salesDays.map(rows=>rows.reduce((s,x)=>s+Number(x.revenue||0),0));
+  const revAllY=revByDay[C.iy];
   const SKU_OF={};Object.entries(SKU_PID).forEach(([sku,pid])=>{SKU_OF[pid]=sku;});
-  return {days,cur7,yKey,todayKey,pKey:bR[0],pDef,aR,bR,yWe:isWe(yD),revAllY,rows:out,limKey,SKU_OF,hypOk:hyp.ok,hypErr:hyp.err,restockOk:restock.ok};
+  return {days,cur7,yKey,todayKey,pKey:bR[0],pDef,aR,bR,yWe:isWe(yD),revAllY,revByDay,rows:out,limKey,SKU_OF,hypOk:hyp.ok,hypErr:hyp.err,restockOk:restock.ok};
 }
 // ===== WB ИП (13.11.2026, решения владельца: «Протокол работ» WB — полностью как Ozon; шаг 3 этапа 7 ROADMAP) =====
 // Те же правила (evalUnit / work / gapSel / planRows), другие данные (база ИП, таблицы wb_*): позиция — размер WB (chrt_id; артикул =
@@ -211,9 +212,10 @@ async function loadWB(api,{today,bKey,aRange,bRange}){
   const PLAN={};plans.forEach(r=>{PLAN[r.month+'|'+r.chrt_id]=r;});
   const DI=new Map(days.map((k,i)=>[k,i])),zeros=n=>new Array(n).fill(0);
   const S={ord:new Map(),rev:new Map(),ordA:new Map(),revA:new Map()},arr=(m,c)=>{let a=m.get(c);if(!a){a=zeros(days.length);m.set(c,a);}return a;};
-  let revAllY=0;
+  const revByDayW=new Map();
   ordRows.forEach(o=>{const i=DI.get(o.order_day);if(i==null)return;const c=String(o.chrt_id),v=Number(o.price_with_disc||0);
-    arr(S.ordA,c)[i]++;arr(S.revA,c)[i]+=v;if(!o.is_cancel){arr(S.ord,c)[i]++;arr(S.rev,c)[i]+=v;if(o.order_day===yKey)revAllY+=v;}});
+    arr(S.ordA,c)[i]++;arr(S.revA,c)[i]+=v;if(!o.is_cancel){arr(S.ord,c)[i]++;arr(S.rev,c)[i]+=v;revByDayW.set(i,(revByDayW.get(i)||0)+v);}});
+  const revByDay=days.map((_,i)=>revByDayW.get(i)||0),revAllY=revByDay[C.iy];
   const advD=new Map(),cf=new Map();
   cfRows.forEach(x=>{const c=String(x.chrt_id),j=cur7.indexOf(x.day);
     if(j>=0){let a=advD.get(c);if(!a){a=zeros(7);advD.set(c,a);}a[j]+=Number(x.ads||0);}
@@ -253,14 +255,16 @@ async function loadWB(api,{today,bKey,aRange,bRange}){
     units.push(evalUnit(u,C));
   });
   const out=famGroups(units,C);
-  return {wb:true,idCol:'chrt_id',minDay:WB_FEED_FROM,days,cur7,yKey,todayKey,pKey:bR[0],pDef,aR,bR,yWe:isWe(yD),revAllY,rows:out,limKey,SKU_OF:{},hypOk:hyp.ok,hypErr:hyp.err,restockOk:true};
+  return {wb:true,idCol:'chrt_id',minDay:WB_FEED_FROM,days,cur7,yKey,todayKey,pKey:bR[0],pDef,aR,bR,yWe:isWe(yD),revAllY,revByDay,rows:out,limKey,SKU_OF:{},hypOk:hyp.ok,hypErr:hyp.err,restockOk:true};
 }
 const posKey=r=>r.fam?'f:'+r.fam:String(r.pid);
 const pot=r=>Math.max(0,r.planRY-r.revY), below=r=>r.revY<r.planRY, redY=r=>!!(r.limY&&r.drrY!=null&&r.drrY>r.limY.be);
 // добор до корпоративного минимума: просевшие ниже плана дня засчитываются недобором к плану; дальше — позиции без просадки
-// ниже плана дня по потенциалу, пока Σ не закроет разницу «минимум − выручка юрлица вчера» (не в наличии — в сумму не идут)
+// ниже плана дня по потенциалу, пока Σ не закроет разницу «минимум − выручка юрлица за последний день периода А» (не в наличии — в сумму не идут)
 function gapSel(P,ent){
-  const dMin=DAY_MIN[ent]?DAY_MIN[ent][P.yWe?'we':'wd']:null,gap=dMin?dMin-P.revAllY:P.rows.reduce((s,r)=>s+r.planRY-r.revY,0);
+  const aDay=P.aRange[1],aIdx=P.days.indexOf(aDay),aWe=aIdx>=0?isWe(dateOf(aDay)):P.yWe;
+  const revAllA=aIdx>=0&&P.revByDay?P.revByDay[aIdx]:P.revAllY;
+  const dMin=DAY_MIN[ent]?DAY_MIN[ent][aWe?'we':'wd']:null,gap=dMin?dMin-revAllA:P.rows.reduce((s,r)=>s+r.planRY-r.revY,0);
   let got=P.rows.filter(r=>r.drop&&below(r)).reduce((s,r)=>s+(r.oos?0:pot(r)),0);
   const sel=[];for(const r of P.rows.filter(r=>!r.drop&&below(r)).sort((a,b)=>pot(b)-pot(a))){if(got>=gap)break;sel.push(r);if(!r.oos)got+=pot(r);}
   return {dMin,gap,sel};
