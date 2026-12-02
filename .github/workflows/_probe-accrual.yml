@@ -1,7 +1,5 @@
 name: probe-accrual
-# ВРЕМЕННЫЙ диагностический workflow (удалить после разбора).
-# Печатает в лог только СТРУКТУРУ ответа /v1/finance/accrual/by-day (имена полей, type_id, справочник типов),
-# без сумм и бизнес-данных. Репозиторий публичный.
+# ВРЕМЕННЫЙ диагностический workflow (удалить после разбора). Только структура, без сумм.
 on:
   workflow_dispatch:
     inputs:
@@ -15,7 +13,7 @@ jobs:
     steps:
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
-      - name: Структура accrual/by-day
+      - name: Структура accrual/postings + container_fees
         env:
           OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
           OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
@@ -24,63 +22,35 @@ jobs:
           cat > probe.mjs <<'JS'
           const H={'Client-Id':process.env.OZON_CLIENT_ID,'Api-Key':process.env.OZON_API_KEY,'Content-Type':'application/json'};
           const D=process.env.DAY;
-          const num=v=>Number(v?.amount??v??0);
           const kind=v=>v===null?'null':v===undefined?'undefined':Array.isArray(v)?'array':typeof v==='object'?'object':typeof v;
           const keys=o=>JSON.stringify(Object.fromEntries(Object.entries(o||{}).map(([k,v])=>[k,kind(v)])));
+          const cnt=(arr)=>arr.reduce((m,x)=>{m[x]=(m[x]||0)+1;return m;},{});
 
-          // справочник типов начислений (имена — не секрет)
-          const tr=await (await fetch('https://api-seller.ozon.ru/v1/finance/accrual/types',{method:'POST',headers:H,body:'{}'})).json();
-          console.log('accrual/types:',JSON.stringify((tr.accrual_types||[]).map(t=>({id:t.id,name:t.name,ru:t.description}))));
-
-          let acc=[], last_id='', pages=0;
+          // --- container_fees из by-day ---
+          let acc=[],last_id='';
           for(let pg=0;pg<500;pg++){
-            const r=await fetch('https://api-seller.ozon.ru/v1/finance/accrual/by-day',
-              {method:'POST',headers:H,body:JSON.stringify(last_id?{date:D,last_id}:{date:D})});
-            const j=await r.json();
-            if(j.code && j.message){console.log('API error:',j.code,j.message);break;}
-            acc=acc.concat(j.accruals||[]); last_id=j.last_id||''; pages++;
-            if(!last_id)break;
-            await new Promise(s=>setTimeout(s,300));
+            const j=await (await fetch('https://api-seller.ozon.ru/v1/finance/accrual/by-day',{method:'POST',headers:H,body:JSON.stringify(last_id?{date:D,last_id}:{date:D})})).json();
+            if(j.code&&j.message){console.log('by-day error:',j.code,j.message);break;}
+            acc=acc.concat(j.accruals||[]); last_id=j.last_id||''; if(!last_id)break; await new Promise(s=>setTimeout(s,250));
           }
-          console.log('день:',D,'| страниц:',pages,'| accruals:',acc.length);
-          const cat={}; for(const a of acc){const k=a.accrued_category||'(нет)';cat[k]=(cat[k]||0)+1;}
-          console.log('accrued_category:',JSON.stringify(cat));
+          const cf=acc.map(a=>a.container_fees).filter(Boolean);
+          console.log('container_fees присутствует у',cf.length,'записей; поля:',keys(cf[0]));
+          console.log('container_fees верхний пример:',JSON.stringify(Object.entries(cf[0]||{}).map(([k,v])=>[k,kind(v)])));
+          const cft=[]; for(const c of cf){for(const f of (c.fees||[])){cft.push(f.type_id);}}
+          console.log('container_fees type_id -> count:',JSON.stringify(cnt(cft)));
 
-          const typCount=(arr,get)=>{const m={};for(const x of arr){for(const t of get(x)||[]){m[t]=(m[t]||0)+1;}}return m;};
-
-          // ITEM: структура и типы
-          const item=acc.filter(a=>a.accrued_category==='ITEM');
-          const it0=item[0]||{};
-          console.log('ITEM: поля item_fees (пример):',keys(it0.item_fees));
-          const fee0=it0.item_fees?.fees?.[0];
-          console.log('ITEM: поля элемента fees (пример):',keys(fee0));
-          const sub0=fee0?.fees?.[0];
-          console.log('ITEM: поля вложенного fees[] (пример):',keys(sub0));
-          console.log('ITEM: ключи верхнего уровня пример:',Object.keys(it0).join(','));
-          const itemTypes=typCount(item, a=>(a.item_fees?.fees||[]).flatMap(f=>(f.fees||[]).map(s=>s.type_id)));
-          console.log('ITEM: type_id -> count:',JSON.stringify(itemTypes));
-          const itemTypesFlat=typCount(item, a=>(a.item_fees?.fees||[]).map(f=>f.type_id));
-          console.log('ITEM: type_id на уровне fees (без вложенности) -> count:',JSON.stringify(itemTypesFlat));
-
-          // NON_ITEM
-          const non=acc.filter(a=>!['POSTING','ITEM'].includes(a.accrued_category));
-          console.log('NON_ITEM: поля non_item_fee (пример):',keys(non[0]?.non_item_fee));
-
-          // POSTING: сервисы доставки по типам
-          const post=acc.filter(a=>a.accrued_category==='POSTING');
-          const deliv=typCount(post, a=>(a.posting?.products||[]).flatMap(pr=>(pr.delivery?.services||[]).map(s=>s.type_id)));
-          console.log('POSTING: delivery type_id -> count:',JSON.stringify(deliv));
-
-          // сравнение сумм sale_amount / sale_price / seller_price — только СЧЁТЧИКИ отличий, без сумм
-          let nDiffAmtPrice=0,nEqAmtPrice=0,nDiffSellerPrice=0,nDiffSellerAmt=0,cnt=0;
-          for(const a of post){for(const pr of (a.posting?.products||[])){const c=pr.commission; if(!c)continue; cnt++;
-            const sp=num(c.sale_price), sa=num(c.sale_amount), se=num(c.seller_price);
-            if(sa!==sp)nDiffAmtPrice++;else nEqAmtPrice++;
-            if(se!==sp)nDiffSellerPrice++;
-            if(se!==sa)nDiffSellerAmt++;
-          }}
-          console.log('товаров с commission:',cnt,
-            '| sale_amount<>sale_price:',nDiffAmtPrice,'| sale_amount==sale_price:',nEqAmtPrice,
-            '| seller_price<>sale_price:',nDiffSellerPrice,'| seller_price<>sale_amount:',nDiffSellerAmt);
+          // --- accrual/postings (бета): операции за день, типы (только имена) ---
+          const body={filter:{date:{from:D+'T00:00:00.000Z',to:D+'T23:59:59.000Z'},transaction_type:'all'},page:1,page_size:1000};
+          const r=await fetch('https://api-seller.ozon.ru/v1/finance/accrual/postings',{method:'POST',headers:H,body:JSON.stringify(body)});
+          const txt=await r.text();
+          let j=null; try{j=JSON.parse(txt);}catch(e){}
+          if(!j){console.log('accrual/postings: не-JSON ответ');}
+          else if(j.code&&j.message){console.log('accrual/postings error:',j.code,j.message);}
+          else{
+            const ops=j.result?.operations||[];
+            console.log('accrual/postings: операций на 1-й странице',ops.length,'| page_count',j.result?.page_count,'| row_count',j.result?.row_count);
+            console.log('accrual/postings: поля операции (пример):',keys(ops[0]));
+            console.log('accrual/postings: operation_type -> count:',JSON.stringify(cnt(ops.map(o=>o.operation_type))));
+          }
           JS
           node probe.mjs
