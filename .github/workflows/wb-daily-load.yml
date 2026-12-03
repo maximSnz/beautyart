@@ -56,10 +56,17 @@ jobs:
             echo "Пропущено шагов синхронизации в запуске wb-products-sync $rid: ${n:-0}"
             [ "${n:-0}" -gt 0 ] && skip=1
           else
+            # Загрузкой считается только прогон, у которого шаг загрузки реально выполнился: пропущенный
+            # сторожем прогон тоже имеет итог success, и без этой проверки пропуски накапливались бы цепочкой.
             since=$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-            n=$(gh run list --repo "$GITHUB_REPOSITORY" -w wb-daily-load.yml -L 50 --json databaseId,status,conclusion,createdAt 2>/dev/null | jq --argjson rid "$GITHUB_RUN_ID" --arg since "$since" '[.[]|select(.databaseId!=$rid)|select((.status=="in_progress" or .status=="queued" or .conclusion=="success") and .createdAt>$since)]|length' 2>/dev/null || echo 0)
-            n=${n:-0}; echo "Прогонов за 12 ч (кроме текущего): $n"
-            [ "$n" -gt 0 ] && skip=1
+            rows=$(gh run list --repo "$GITHUB_REPOSITORY" -w wb-daily-load.yml -L 50 --json databaseId,status,conclusion,createdAt 2>/dev/null | jq -r --argjson self "$GITHUB_RUN_ID" --arg since "$since" '.[]|select(.databaseId!=$self)|select(.createdAt>$since)|select(.status=="in_progress" or .status=="queued" or .conclusion=="success")|"\(.databaseId) \(.status)"' 2>/dev/null || echo "")
+            while read -r rid st; do
+              [ -z "$rid" ] && continue
+              if [ "$st" = "in_progress" ] || [ "$st" = "queued" ]; then skip=1; break; fi
+              n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/jobs" --jq '[.jobs[].steps[]|select(.name|test("Supabase"))|select(.conclusion=="success")]|length' 2>/dev/null || echo 0)
+              echo "Прогон $rid: успешных шагов загрузки ${n:-0}"
+              [ "${n:-0}" -gt 0 ] && { skip=1; break; }
+            done <<< "$rows"
           fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4

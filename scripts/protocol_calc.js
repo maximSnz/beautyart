@@ -215,7 +215,6 @@ async function loadWB(api,{today,bKey,aRange,bRange}){
   const revByDayW=new Map();
   ordRows.forEach(o=>{const i=DI.get(o.order_day);if(i==null)return;const c=String(o.chrt_id),v=Number(o.price_with_disc||0);
     arr(S.ordA,c)[i]++;arr(S.revA,c)[i]+=v;if(!o.is_cancel){arr(S.ord,c)[i]++;arr(S.rev,c)[i]+=v;revByDayW.set(i,(revByDayW.get(i)||0)+v);}});
-  const revByDay=days.map((_,i)=>revByDayW.get(i)||0),revAllY=revByDay[C.iy];
   const advD=new Map(),cf=new Map();
   cfRows.forEach(x=>{const c=String(x.chrt_id),j=cur7.indexOf(x.day);
     if(j>=0){let a=advD.get(c);if(!a){a=zeros(7);advD.set(c,a);}a[j]+=Number(x.ads||0);}
@@ -255,6 +254,7 @@ async function loadWB(api,{today,bKey,aRange,bRange}){
     units.push(evalUnit(u,C));
   });
   const out=famGroups(units,C);
+  const revByDay=days.map((_,i)=>revByDayW.get(i)||0),revAllY=revByDay[C.iy];
   return {wb:true,idCol:'chrt_id',minDay:WB_FEED_FROM,days,cur7,yKey,todayKey,pKey:bR[0],pDef,aR,bR,yWe:isWe(yD),revAllY,revByDay,rows:out,limKey,SKU_OF:{},hypOk:hyp.ok,hypErr:hyp.err,restockOk:true};
 }
 const posKey=r=>r.fam?'f:'+r.fam:String(r.pid);
@@ -262,7 +262,7 @@ const pot=r=>Math.max(0,r.planRY-r.revY), below=r=>r.revY<r.planRY, redY=r=>!!(r
 // добор до корпоративного минимума: просевшие ниже плана дня засчитываются недобором к плану; дальше — позиции без просадки
 // ниже плана дня по потенциалу, пока Σ не закроет разницу «минимум − выручка юрлица за последний день периода А» (не в наличии — в сумму не идут)
 function gapSel(P,ent){
-  const aDay=P.aRange[1],aIdx=P.days.indexOf(aDay),aWe=aIdx>=0?isWe(dateOf(aDay)):P.yWe;
+  const aDay=P.aR[1],aIdx=P.days.indexOf(aDay),aWe=aIdx>=0?isWe(dateOf(aDay)):P.yWe;
   const revAllA=aIdx>=0&&P.revByDay?P.revByDay[aIdx]:P.revAllY;
   const dMin=DAY_MIN[ent]?DAY_MIN[ent][aWe?'we':'wd']:null,gap=dMin?dMin-revAllA:P.rows.reduce((s,r)=>s+r.planRY-r.revY,0);
   let got=P.rows.filter(r=>r.drop&&below(r)).reduce((s,r)=>s+(r.oos?0:pot(r)),0);
