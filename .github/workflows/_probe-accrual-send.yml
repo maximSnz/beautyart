@@ -1,0 +1,97 @@
+name: probe-accrual-send
+# ВРЕМЕННЫЙ workflow (удалить после использования).
+# Повторяет запрос /v1/finance/accrual/by-day и отправляет владельцу в Telegram
+# полный ответ в формате .txt и короткую версию .txt (для поддержки Ozon).
+on:
+  workflow_dispatch:
+    inputs:
+      day:
+        description: 'День ГГГГ-ММ-ДД'
+        required: true
+        default: '2026-12-01'
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: accrual/by-day -> txt -> Telegram
+        env:
+          OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
+          OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DAY: ${{ github.event.inputs.day }}
+        run: |
+          cat > probe.mjs <<'JS'
+          import fs from 'node:fs';
+          const H={'Client-Id':process.env.OZON_CLIENT_ID,'Api-Key':process.env.OZON_API_KEY,'Content-Type':'application/json'};
+          const D=process.env.DAY, TOKEN=process.env.TELEGRAM_BOT_TOKEN, CHAT=process.env.TELEGRAM_CHAT_ID;
+          const sleep=ms=>new Promise(s=>setTimeout(s,ms));
+          const URL='https://api-seller.ozon.ru/v1/finance/accrual/by-day';
+          const num=v=>Number(v?.amount??v??0);
+          const msk=ms=>new Date(ms+3*3600e3).toISOString().replace('Z','+03:00');
+
+          const t0=new Date();
+          let pages=[], last_id='', http=null;
+          for(let pg=0;pg<500;pg++){
+            const r=await fetch(URL,{method:'POST',headers:H,body:JSON.stringify(last_id?{date:D,last_id}:{date:D})});
+            if(http===null) http=r.status;
+            const j=await r.json();
+            pages.push(j); last_id=j.last_id||'';
+            if(!last_id)break;
+            await sleep(300);
+          }
+          const t1=new Date();
+
+          let prodTotal=0, scnz=0, ratioNZ=0, anAccrual=null;
+          for(const p of pages)for(const a of (p.accruals||[])){ if(a.accrued_category!=='POSTING')continue;
+            if(!anAccrual) anAccrual=a;
+            for(const pr of (a.posting?.products||[])){ prodTotal++; const c=pr.commission||{};
+              if(num(c.sale_commission)!==0)scnz++; if(num(c.commission_ratio)!==0)ratioNZ++; } }
+
+          const meta={
+            request:{method:'POST',url:URL,body:{date:D},headers:{'Client-Id':'<скрыт>','Api-Key':'<скрыт>'}},
+            http_status:http, requested_at_utc:t0.toISOString(), requested_at_msk:msk(t0.getTime()),
+            finished_at_utc:t1.toISOString(), pages:pages.length,
+          };
+
+          // полная версия (та же структура, что и json, но расширение .txt)
+          fs.writeFileSync(`accrual_by_day_${D}.txt`, JSON.stringify({...meta, response_pages:pages}));
+
+          // короткая версия
+          const short=
+            `Результат запроса к Seller API (для поддержки Ozon) — КРАТКАЯ ВЕРСИЯ\n`+
+            `========================================================\n`+
+            `Метод: POST ${URL}\n`+
+            `Тело запроса: {"date":"${D}"}\n`+
+            `Дата и время запроса: ${meta.requested_at_msk} (МСК) / ${meta.requested_at_utc} (UTC)\n`+
+            `HTTP-код: ${http}\n`+
+            `Страниц в ответе: ${pages.length}\n\n`+
+            `Агрегаты по ответу:\n`+
+            `- товаров в начислениях POSTING: ${prodTotal}\n`+
+            `- непустых sale_commission: ${scnz}\n`+
+            `- непустых commission_ratio: ${ratioNZ}\n`+
+            `- начислений с type_id = 69 (SaleCommission / «Вознаграждение за продажу») в ответе нет\n\n`+
+            `Полный ответ (все страницы) — в файле accrual_by_day_${D}.txt.\n`+
+            `Ниже — один пример начисления (POSTING) из ответа как есть:\n\n`+
+            JSON.stringify(anAccrual,null,2);
+          fs.writeFileSync(`accrual_by_day_${D}_short.txt`, short);
+
+          async function sendDoc(name,caption){
+            const form=new FormData();
+            form.append('chat_id',CHAT);
+            form.append('caption',caption);
+            form.append('document', new Blob([fs.readFileSync(name)]), name);
+            for(let a=0;a<4;a++){
+              const r=await fetch(`https://api.telegram.org/bot${TOKEN}/sendDocument`,{method:'POST',body:form});
+              const t=await r.text();
+              console.log('sendDocument',name,'HTTP',r.status,t.slice(0,90));
+              if(r.status===200)return;
+              await sleep(3000*(a+1));
+            }
+          }
+          await sendDoc(`accrual_by_day_${D}_short.txt`,`Короткая версия ответа accrual/by-day за ${D} (для поддержки Ozon)`);
+          await sendDoc(`accrual_by_day_${D}.txt`,`Полный ответ accrual/by-day за ${D} в формате txt`);
+          JS
+          node probe.mjs
