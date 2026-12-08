@@ -95,17 +95,21 @@ const num=v=>Number(v?.amount??v??0);
 
 // 7a. commission.commission внутри by-day — структура и значения
 let commComm=0, commCommCnt=0, commCommTypes=new Set(), commCommSamples=[];
+let totalProducts=0, scZero=0, ccNull=0;
 acc.forEach(a=>{(a.posting?.products||[]).forEach(pr=>{
+  totalProducts++;
   const cc=pr.commission?.commission;
+  const sc=num(pr.commission?.sale_commission);
+  if(Math.abs(sc)<0.005)scZero++;
   if(cc!=null){
     commCommCnt++;
     const v=num(cc);
     commComm+=v;
     commCommTypes.add(typeof cc+(cc&&typeof cc==='object'?': '+Object.keys(cc).join(','):''));
-    if(commCommSamples.length<5)commCommSamples.push({sc:num(pr.commission?.sale_commission),cc:v,type:typeof cc});
-  }
+    if(commCommSamples.length<5)commCommSamples.push({sc,cc:v,type:typeof cc});
+  }else{ccNull++;}
 })});
-console.log(`7a. commission.commission в by-day: строк ${commCommCnt}/${posts.length} (${commCommCnt?Math.round(commCommCnt/posts.length*100):0}%)`);
+console.log(`7a. commission.commission в by-day: товаров всего ${totalProducts}, с cc ${commCommCnt} (${commCommCnt?Math.round(commCommCnt/totalProducts*100):0}%), без cc ${ccNull}, sale_commission=0 у ${scZero}/${totalProducts}`);
 console.log(`  типы значений: ${[...commCommTypes].join(' | ')}`);
 if(commCommSamples.length)commCommSamples.forEach(s=>console.log(`  образец: sale_commission=${s.sc}, commission.commission=${s.cc} (${s.type})`));
 
