@@ -423,8 +423,12 @@ let BT_MODE='grp', BT_Q='';
 // товары, которые не заказываем (17.11.2026, решение владельца): справочник purchase_excluded; в черновике товар пропадает из заявки
 let EXCL=new Set(),HAS_EXCL=false;
 // 'last1' (17.11.2026, решение владельца) — последняя закрытая неделя товара (заказы ÷ 7), по кластерам — в долях ads_cluster, как best5
-const MODES=[['ads28','Продажи за 28 дней'],['best5','Лучшая неделя товара за 5 последних недель'],['last1','Последняя закрытая неделя']];
+// 'plan' (08.12.2026, решение владельца) — по плану продаж: спрос товара = план месяца ÷ эфф. дни месяца (план разложен по дням однородно),
+//   по кластерам — в долях ads_cluster, как best5/last1; план месяца недели — из sales_plan (PLANS)
+const MODES=[['ads28','Продажи за 28 дней'],['best5','Лучшая неделя товара за 5 последних недель'],['last1','Последняя закрытая неделя'],['plan','По плану продаж']];
 const weekQ=(bw,m)=>m==='best5'?(bw?.q||0):m==='last1'?(bw?.all?.[BEST_W[4]]||0):0;
+// спрос товара в день по плану продаж: план месяца недели (sales_plan) ÷ эффективные дни этого месяца
+function planDayOf(p){ const m=monthOfWeek(WEEK), q=PLANS[m]?.[p.product_id]||0; return q>0?q/effM(m):0; }
 let MODE_FORCE=null, STEP_SEEN={};
 const MODE=()=>MODE_FORCE||(WEEKS[WEEK]?(WEEKS[WEEK].demand_mode||'ads28'):MODE_NEW);
 let WEEK=addD(keyOfMonday(new Date()),7),F='all',OPEN=null,OPEN1=new Set(),OPEN2=new Set(),OPEN3=new Set(),K1=[],K2=[],K3=[],NEED_ST=null;
@@ -526,9 +530,11 @@ function build(){
     // все действующие кластеры, в т. ч. без спроса и товара — нулевыми строками (27.10.2026)
     Object.keys(WLT).forEach(c=>{ if(!(SEED[c]&&!ACTIVE.has(c))) names.add(c); }); ACTIVE.forEach(c=>names.add(c));
     const rows=[];
-    // best5: k = (лучшая неделя ÷ 7) ÷ Σ ads_cluster товара; нет спроса Ozon по кластерам — делить не по чему, остаётся как есть
+    // best5/last1/plan: k = спрос товара в день (лучшая неделя ÷ 7 / последняя неделя ÷ 7 / план месяца ÷ эфф. дни) ÷ Σ ads_cluster;
+    // нет спроса Ozon по кластерам — делить не по чему, остаётся как есть
     const sumAds=[...dem.values()].reduce((a,d)=>a+(Number(d.ads_cluster)||0),0), bw=BEST[p.product_id];
-    const kDem=(live&&MODE()!=='ads28'&&sumAds>0?(weekQ(bw,MODE())/7)/sumAds:1)*(live?1+boostOf(p)/100:1);
+    const dayDem=MODE()==='plan'?planDayOf(p):weekQ(bw,MODE())/7;
+    const kDem=(live&&MODE()!=='ads28'&&sumAds>0?dayDem/sumAds:1)*(live?1+boostOf(p)/100:1);
     p.dem={sumAds,best:bw,k:kDem,mode:live?MODE():null};
     for(const c of names){
       const lt=WLT[c], line=LINES.get(p.product_id+'|'+c), d=dem.get(c);
@@ -628,7 +634,7 @@ function renderLT(){
   document.getElementById('setSub').innerHTML=live?'':'🔒 только просмотр — заявка отправлена';
   if(!document.getElementById('setModal').classList.contains('on')) return;
   const md=MODE(), mEd=HAS_MODE&&live, tot=live?modeTotals():null;
-  const MD={ads28:'Среднесуточные продажи кластера за 28 дней из API Ozon.',best5:'Лучшая неделя товара за период; распределение по кластерам — в долях спроса Ozon.',last1:'Последняя закрытая неделя товара; распределение по кластерам — в долях спроса Ozon.'};
+  const MD={ads28:'Среднесуточные продажи кластера за 28 дней из API Ozon.',best5:'Лучшая неделя товара за период; распределение по кластерам — в долях спроса Ozon.',last1:'Последняя закрытая неделя товара; распределение по кластерам — в долях спроса Ozon.',plan:'План продаж месяца, разложенный по дням однородно; распределение по кластерам — в долях спроса Ozon.'};
   let h=`<div class="ssec"><h4>Методика расчёта</h4>${HAS_MODE?'':'<div class="hint bad">Нужен SQL 2026-11-17_purchase_weeks_demand_mode.sql — до него только «как сейчас».</div>'}<div class="modes">`
     +MODES.map(([k,t])=>`<div class="mcard${k===md?' on':''}${mEd?'':' dis'}" ${mEd&&k!==md?`onclick="setMode('${k}')"`:''}><div class="mt"><span class="mdot"></span>${t}</div><div class="md">${MD[k]}</div>${tot?`<div class="mv"><div><b>${nf.format(tot[k].box)}</b><span>коробов</span></div><div><b>${nf.format(Math.round(tot[k].pal*10)/10)}</b><span>паллет</span></div></div>`:''}</div>`).join('')
     +`</div>`;
@@ -802,10 +808,12 @@ function demTip(p){
   const rows=[['Продажи за 28 дней',nf.format(d.sumAds)+' шт/дн',used==='ads28'?'G':''],null,
     ['Последняя закрытая неделя',lw!=null?nf.format(lw/7)+' шт/дн':'—',used==='last1'?'G':''],null,
     ['Лучшая неделя за 5 недель',b&&b.q?nf.format(b.q/7)+' шт/дн':'—',used==='best5'?'G':''],
-    ...BEST_W.map(w=>['  неделя '+ddmm(w),b&&b.all[w]!=null?nf.format(b.all[w])+' шт':'—'])];
+    ...BEST_W.map(w=>['  неделя '+ddmm(w),b&&b.all[w]!=null?nf.format(b.all[w])+' шт':'—']),
+    null,
+    ['По плану продаж',planDayOf(p)>0?nf.format(planDayOf(p))+' шт/дн':'—',used==='plan'?'G':'']];
   const bst=boostOf(p), own=BOOST()['p:'+p.product_id]!=null;
   if(bst) rows.push(null,[own?'Повышение спроса товара':'Повышение спроса группы','+'+bst+'%','G'],['В расчёте',nf.format(S(p.rows,r=>r.ads))+' шт/дн','G']);
-  return {h:'Спрос',rows,m:d.mode!=='ads28'&&!(d.sumAds>0)?'Методика по неделям не применена: спроса Ozon по кластерам нет — делить не по чему':''};
+  return {h:'Спрос',rows,m:d.mode!=='ads28'&&!(d.sumAds>0)?'Методика не применена: спроса Ozon по кластерам нет — делить не по чему':''};
 }
 const tip=o=>` data-ti="${TIPS.push(o)-1}"`;
 function needCells(p){
