@@ -86,6 +86,56 @@ for(const path of ['/v3/posting/fbo/get','/v2/posting/fbo/get']){
     break;
   }
 }
+// ===== Проход 7: поиск комиссии (type_id=69) в postings (декабрь 2026) =====
+// Проблема: с 01.12.2026 commission.sale_commission в by-day = 0 у всех товаров.
+// Гипотеза: комиссия переехала в /v1/finance/accrual/postings (type_id=69).
+// Дополнительно: в by-day может быть вложенное поле commission.commission (схема, не задокументированная в списке полей).
+console.log('\n===== Проход 7: комиссия Ozon =====');
+const num=v=>Number(v?.amount??v??0);
+
+// 7a. commission.commission внутри by-day (вложенное поле схемы)
+let commComm=0, commCommCnt=0;
+acc.forEach(a=>{(a.posting?.products||[]).forEach(pr=>{
+  const cc=pr.commission?.commission;
+  if(cc!=null){commCommCnt++;commComm+=num(cc);}
+})});
+console.log(`7a. commission.commission в by-day: строк ${commCommCnt}, доля от строк POSTING ${commCommCnt?Math.round(commCommCnt/posts.length*100)/100:0}`);
+
+// 7b. /v1/finance/accrual/postings — запрос с type_id=69
+const POSTING_NS=posts.filter(pn=>/^\d+-\d+$/.test(String(pn))); // postings принимает только номера из двух групп цифр
+console.log(`7b. unit_number в формате «цифры-цифры»: ${POSTING_NS.length} из ${posts.length}`);
+const BATCH=200, seenTypes=new Set(), type69={cnt:0,sum:0};
+let batches=0,empty=0;
+for(let i=0;i<POSTING_NS.length;i+=BATCH){
+  const batch=POSTING_NS.slice(i,i+BATCH);
+  const r=await ozon('/v1/finance/accrual/postings',{posting_numbers:batch});
+  if(r.status!==200){console.log(`  postings HTTP ${msg(r)} на батче ${i}`);continue;}
+  batches++;
+  const list=r.json?.posting_accruals||r.json?.result||[];
+  if(!list.length){empty++;continue;}
+  list.forEach(p=>(p.accruals||[]).forEach(x=>{
+    seenTypes.add(x.type_id);
+    if(x.type_id===69){
+      type69.cnt++;
+      type69.sum+=num(x.accrued);
+    }
+  }));
+}
+console.log(`  батчей ${batches}, пустых ${empty}`);
+console.log(`  type_id=69: строк ${type69.cnt}, доля от эталона кабинета см. ниже`);
+
+// Вывод всех type_id (без значений, публичный репозиторий)
+if(seenTypes.size)console.log(`  встреченные type_id (${seenTypes.size}): ${[...seenTypes].sort((a,b)=>a-b).join(', ')}`);
+
+// 7c. Структура одного ответа postings (первые 2 записи)
+if(POSTING_NS.length){
+  const r=await ozon('/v1/finance/accrual/postings',{posting_numbers:POSTING_NS.slice(0,1)});
+  if(r.status===200){
+    const first=r.json?.posting_accruals?.[0]||r.json?.result?.[0];
+    if(first)printShape('  устройство postings[0]:',shape(first));
+  }
+}
+
 const db=await sbAll(`ozon_charges?charge_date=eq.${d}&charge_type=eq.${encodeURIComponent('Выручка')}&select=event_date&order=row_key`);
 const lagB={};db.forEach(x=>{if(!x.event_date)return;const days=Math.round((new Date(d+'T12:00:00Z')-new Date(x.event_date+'T12:00:00Z'))/864e5);lagB[days]=(lagB[days]||0)+1;});
 console.log('  база (CSV, «Выручка»): дней от event_date до начисления:',JSON.stringify(lagB));

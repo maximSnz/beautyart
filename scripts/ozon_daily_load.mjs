@@ -256,6 +256,27 @@ acc.forEach(a=>{
       push(a,f.sku,'t'+s.type_id,GROUP[t.code]||'',t.ru,num(s.accrued),Number(f.quantity||0),0);}));
   else nonItem++;                                                                   // без товара (хранение, клики) — как CSV: не берём
 });
+// 01.12.2026: Ozon отменил «баллы за скидки» и изменил расчёт вознаграждения — в by-day sale_commission = 0.
+// Комиссия переехала в /v1/finance/accrual/postings (type_id=69). Если в accruals нет ни одной ненулевой
+// sale_commission — дозапрашиваем postings и добавляем строки type_id=69 за дату D.
+const hasSaleComm=acc.some(a=>(a.posting?.products||[]).some(p=>Math.abs(num(p.commission?.sale_commission))>0.005));
+if(!hasSaleComm){
+  const pn=[...new Set(acc.filter(a=>a.accrued_category==='POSTING').map(a=>String(a.unit_number||'')))].filter(Boolean);
+  let pstBatches=0,pst69=0;
+  for(let i=0;i<pn.length;i+=200){
+    const j=await ozon('/v1/finance/accrual/postings',{posting_numbers:pn.slice(i,i+200)});
+    pstBatches++;
+    (j.posting_accruals||[]).forEach(p=>{
+      const fakeA={accrual_id:'pst-'+p.posting_number,unit_number:p.posting_number};
+      (p.accruals||[]).forEach(x=>{
+        if(x.type_id!==69||String(x.accrual_date||'').slice(0,10)!==D)return;
+        const v=num(x.accrued);pst69++;
+        push(fakeA,x.sku,'comm','Вознаграждение Ozon',v>0?'Возврат вознаграждения':'Вознаграждение за продажу',v,Number(x.quantity||0),0);
+      });
+    });
+  }
+  console.log(`  postings: батчей ${pstBatches}, строк type_id=69 за ${D}: ${pst69}`);
+}
 console.log(`  начислений ${acc.length}, строк для базы ${chRows.length}; без товара пропущено ${nonItem}, SKU без артикула ${noOffer}, без даты заказа ${chRows.filter(r=>!r.event_date).length}`);
 {const noEv=chRows.filter(r=>!r.event_date).length;note(`Начисления: ${chRows.length} строк, итог ${nf(chRows.reduce((a,r)=>a+r.amount,0))} ₽; без товара (не в марже) ${nonItem}${noOffer?`; ⚠️ SKU без артикула ${noOffer}`:''}${noEv?`; без даты заказа ${noEv}`:''}`);}
 const dbCh=await sbAll(`ozon_charges?charge_date=eq.${D}&select=offer_id,group_name,charge_type,amount,qty,price,event_date&order=row_key`);
