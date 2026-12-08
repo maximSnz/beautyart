@@ -248,7 +248,10 @@ acc.forEach(a=>{
       push(a,pr.sku,'sale',ret?'Возвраты':'Продажи',ret?'Возврат выручки':'Выручка',sp,q,q?num(c.seller_price)/q:0);
       if(num(c.bonus))push(a,pr.sku,'bonus',ret?'Возвраты':'Продажи','Баллы за скидки',num(c.bonus),q,0);
       if(num(c.coinvestment))push(a,pr.sku,'coinv',ret?'Возвраты':'Продажи','Программы партнёров',num(c.coinvestment),q,0);
-      const sc=num(c.sale_commission);if(sc)push(a,pr.sku,'comm','Вознаграждение Ozon',sc>0?'Возврат вознаграждения':'Вознаграждение за продажу',sc,q,0);}
+      let sc=num(c.sale_commission);
+      // 01.12.2026: sale_commission = 0 — комиссия во вложенном поле commission.commission
+      if(Math.abs(sc)<0.005)sc=num(c.commission?.commission);
+      if(Math.abs(sc)>=0.005)push(a,pr.sku,'comm','Вознаграждение Ozon',sc>0?'Возврат вознаграждения':'Вознаграждение за продажу',sc,q,0);}
     (pr.delivery?.services||[]).forEach(s=>{const t=TYPES.get(s.type_id)||{code:String(s.type_id),ru:String(s.type_id)};const v=num(s.accrued);
       push(a,pr.sku,'t'+s.type_id,GROUP[t.code]||'',t.ru+(v>0&&/Logistic|LastMile|Delivery/.test(t.code)?' - отмена начисления':''),v,q,0);});
   });
@@ -257,9 +260,9 @@ acc.forEach(a=>{
   else nonItem++;                                                                   // без товара (хранение, клики) — как CSV: не берём
 });
 // 01.12.2026: Ozon отменил «баллы за скидки» и изменил расчёт вознаграждения — в by-day sale_commission = 0.
-// Комиссия переехала в /v1/finance/accrual/postings (type_id=69). Если в accruals нет ни одной ненулевой
-// sale_commission — дозапрашиваем postings и добавляем строки type_id=69 за дату D.
-const hasSaleComm=acc.some(a=>(a.posting?.products||[]).some(p=>Math.abs(num(p.commission?.sale_commission))>0.005));
+// Комиссия теперь во вложенном поле commission.commission. Если нет ни там, ни там — запасной вариант:
+// дозапрашиваем postings (type_id=69) и добавляем строки за дату D.
+const hasSaleComm=acc.some(a=>(a.posting?.products||[]).some(p=>Math.abs(num(p.commission?.sale_commission))>0.005||Math.abs(num(p.commission?.commission))>0.005));
 if(!hasSaleComm){
   const pn=[...new Set(acc.filter(a=>a.accrued_category==='POSTING').map(a=>String(a.unit_number||'')))].filter(Boolean);
   let pstBatches=0,pst69=0;

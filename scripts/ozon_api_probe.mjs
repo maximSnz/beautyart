@@ -88,22 +88,30 @@ for(const path of ['/v3/posting/fbo/get','/v2/posting/fbo/get']){
 }
 // ===== Проход 7: поиск комиссии (type_id=69) в postings (декабрь 2026) =====
 // Проблема: с 01.12.2026 commission.sale_commission в by-day = 0 у всех товаров.
-// Гипотеза: комиссия переехала в /v1/finance/accrual/postings (type_id=69).
-// Дополнительно: в by-day может быть вложенное поле commission.commission (схема, не задокументированная в списке полей).
+// Гипотеза 1: комиссия переехала в /v1/finance/accrual/postings (type_id=69).
+// Гипотеза 2: в by-day есть вложенное поле commission.commission (схема, не задокументированная в списке полей).
 console.log('\n===== Проход 7: комиссия Ozon =====');
 const num=v=>Number(v?.amount??v??0);
 
-// 7a. commission.commission внутри by-day (вложенное поле схемы)
-let commComm=0, commCommCnt=0;
+// 7a. commission.commission внутри by-day — структура и значения
+let commComm=0, commCommCnt=0, commCommTypes=new Set(), commCommSamples=[];
 acc.forEach(a=>{(a.posting?.products||[]).forEach(pr=>{
   const cc=pr.commission?.commission;
-  if(cc!=null){commCommCnt++;commComm+=num(cc);}
+  if(cc!=null){
+    commCommCnt++;
+    const v=num(cc);
+    commComm+=v;
+    commCommTypes.add(typeof cc+(cc&&typeof cc==='object'?': '+Object.keys(cc).join(','):''));
+    if(commCommSamples.length<5)commCommSamples.push({sc:num(pr.commission?.sale_commission),cc:v,type:typeof cc});
+  }
 })});
-console.log(`7a. commission.commission в by-day: строк ${commCommCnt}, доля от строк POSTING ${commCommCnt?Math.round(commCommCnt/posts.length*100)/100:0}`);
+console.log(`7a. commission.commission в by-day: строк ${commCommCnt}/${posts.length} (${commCommCnt?Math.round(commCommCnt/posts.length*100):0}%)`);
+console.log(`  типы значений: ${[...commCommTypes].join(' | ')}`);
+if(commCommSamples.length)commCommSamples.forEach(s=>console.log(`  образец: sale_commission=${s.sc}, commission.commission=${s.cc} (${s.type})`));
 
 // 7b. /v1/finance/accrual/postings — запрос с type_id=69
-const POSTING_NS=posts.filter(pn=>/^\d+-\d+$/.test(String(pn))); // postings принимает только номера из двух групп цифр
-console.log(`7b. unit_number в формате «цифры-цифры»: ${POSTING_NS.length} из ${posts.length}`);
+const POSTING_NS=posts.filter(pn=>/^\d+-\d+-\d+$/.test(String(pn))); // postings принимает номера из трёх групп цифр
+console.log(`7b. unit_number в формате «цифры-цифры-цифры»: ${POSTING_NS.length} из ${posts.length}`);
 const BATCH=200, seenTypes=new Set(), type69={cnt:0,sum:0};
 let batches=0,empty=0;
 for(let i=0;i<POSTING_NS.length;i+=BATCH){
@@ -127,7 +135,7 @@ console.log(`  type_id=69: строк ${type69.cnt}, доля от эталон�
 // Вывод всех type_id (без значений, публичный репозиторий)
 if(seenTypes.size)console.log(`  встреченные type_id (${seenTypes.size}): ${[...seenTypes].sort((a,b)=>a-b).join(', ')}`);
 
-// 7c. Структура одного ответа postings (первые 2 записи)
+// 7c. Структура одного ответа postings
 if(POSTING_NS.length){
   const r=await ozon('/v1/finance/accrual/postings',{posting_numbers:POSTING_NS.slice(0,1)});
   if(r.status===200){
