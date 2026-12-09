@@ -53,10 +53,17 @@ function needSettings(monthsDb,month,seedLt){
   const seed={}; (seedLt||[]).forEach(c=>{ seed[c.cluster]={...Object.fromEntries(NEED_LT_F.map(f=>[f,Number(c[f])||0])),target_days:Number(c.target_days)||0,blocked:!!c.blocked}; });
   return {lt:lt?JSON.parse(JSON.stringify(lt.v)):seed, ltSrc:lt?lt.src:'seed', boost:{...(own.demand_boost||{})}, excl:new Set((ex?.v||[]).map(Number))};
 }
+// Гибридный спрос для пересчёта потребности (09.12.2026, решения владельца; только ИП — «Корректировка потребности месяца»):
+// прошедшие дни (≤ hyb.cut) — фактические продажи product_sales по дням, все будущие — среднесуточные факта последней
+// закрытой недели (hyb.factAvg). Используется вместе с needBuild({...,hyb}); без hyb — прежний расчёт по плану.
+function needHybFn(hyb){
+  const day=(id,d)=>d<=hyb.cut?(Number(hyb.actual(id,d))||0):(Number(hyb.factAvg(id))||0);
+  return {day,sum:(id,a,n)=>{let s=0;for(let i=0,d=a;i<n;i++,d=nAdd(d,1)) s+=day(id,d);return s;}};
+}
 // prod — товары (с grp); dem[pid] = {кластер: {ads, av, tr}}; req[pid] = {кластер: короба двух последних заявок}; plans = {месяц: {pid: план}};
-// needs[pid] — строка purchase_needs; set — needSettings; live — потребность в черновике (или не создана)
-function needBuild({prod,dem,demAt,plans,needs,req,set,cost,month,live}){
-  const iso=needIso(month), nDays=Math.round((nDate(iso.to)-nDate(iso.from))/864e5)+1, dts=needDaysTo(demAt,iso.from), P=needPlanFn(plans);
+// needs[pid] — строка purchase_needs; set — needSettings; live — потребность в черновике (или не создана); hyb — гибридный спрос (необязательно)
+function needBuild({prod,dem,demAt,plans,needs,req,set,cost,month,live,hyb}){
+  const iso=needIso(month), nDays=Math.round((nDate(iso.to)-nDate(iso.from))/864e5)+1, dts=needDaysTo(demAt,iso.from), P=needPlanFn(plans), H=hyb?needHybFn(hyb):null;
   const lt=set.lt, ok=c=>!lt[c]?.blocked, ds=Object.keys(lt).filter(c=>ok(c)).map(c=>needDays(lt[c])).filter(x=>x>0), Davg=ds.length?Math.round(ds.reduce((a,b)=>a+b,0)/ds.length):0;
   const boostOf=p=>{const v=set.boost['p:'+p.product_id];return Number(v!=null?v:set.boost[p.grp])||0;};
   return prod.filter(p=>!(live&&set.excl.has(p.product_id))).map(p=>{
@@ -71,10 +78,10 @@ function needBuild({prod,dem,demAt,plans,needs,req,set,cost,month,live}){
     const b=boostOf(p), k=1+b/100, dm=dem[id]||{}, rq=req[id]||{};
     const cls=[...new Set([...Object.keys(dm),...Object.keys(rq)])].filter(ok);
     const adsT=cls.reduce((s,c)=>s+(Number(dm[c]?.ads)||0),0);
-    const planIso=P.sum(id,iso.from,nDays)*k, nod=!(adsT>0);
+    const planIso=(H||P).sum(id,iso.from,nDays)*k, nod=!(adsT>0);
     const parts=nod?[{c:null,sh:1,ads:0,now:cls.reduce((s,c)=>s+(dm[c]?.av||0)+(dm[c]?.tr||0)+(rq[c]||0)*p.box_qty,0),D:Davg}]
       :cls.map(c=>({c,sh:(Number(dm[c]?.ads)||0)/adsT,ads:Number(dm[c]?.ads)||0,now:(dm[c]?.av||0)+(dm[c]?.tr||0)+(rq[c]||0)*p.box_qty,D:lt[c]?needDays(lt[c]):Davg}));
-    const rows=parts.map(x=>{ const S=planIso*x.sh, tEnd=P.sum(id,nAdd(iso.to,1),x.D)*k*x.sh, tSt=P.sum(id,iso.from,x.D)*k*x.sh, sell=x.ads*dts;
+    const rows=parts.map(x=>{ const S=planIso*x.sh, tEnd=(H||P).sum(id,nAdd(iso.to,1),x.D)*k*x.sh, tSt=(H||P).sum(id,iso.from,x.D)*k*x.sh, sell=H?hyb.factAvg(id)*x.sh*dts:x.ads*dts;
       const start=dts>0?Math.max(x.now-sell,tSt):x.now, raw=S+tEnd-start; return {...x,S,tEnd,tSt,sell,start,raw,box:Math.max(0,Math.ceil(raw/p.box_qty-1e-9))}; });
     const T=f=>rows.reduce((s,r)=>s+r[f],0), calc=T('box');
     const stock=cls.reduce((s,c)=>s+(dm[c]?.av||0)+(dm[c]?.tr||0),0), reqQty=cls.reduce((s,c)=>s+(rq[c]||0),0)*p.box_qty;
@@ -117,11 +124,11 @@ async function needLoad(url,hd,month){
   const status=monthsDb[month]?.status||null;
   return {prod,dem,demAt,plans,needs,req,reqWeeks,monthsDb,seedLt:lt,month,status,live:!status||status==='draft'};
 }
-// потребность месяца любой базы (заявка — черновик потребности; перенос ИП + ООО в Excel): {model, status}
-async function needFetch(url,hd,month){
+// потребность месяца любой базы (заявка — черновик потребности; перенос ИП + ООО в Excel): {model, status}; hyb — гибридный спрос (корректировка)
+async function needFetch(url,hd,month,hyb){
   const ctx=await needLoad(url,hd,month), set=needSettings(ctx.monthsDb,month,ctx.seedLt);
   set.turn=ctx.monthsDb[month]?.turnover_days;
-  return {model:needBuild({...ctx,set,cost:{}}),status:ctx.status};
+  return {model:needBuild({...ctx,set,cost:{},hyb}),status:ctx.status,ctx,set};
 }
 // ===== WB (только ИП; 20.11.2026): та же формула по WB в целом — одна «строка кластера» «Россия», строка — размер (chrt_id; в модели — product_id).
 // Спрос = заказы «Ленты заказов» за 28 дн (с отменами и заграницей) ÷ 28; остаток = склады WB (последний снимок, без «В пути…») + в поставках

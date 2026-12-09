@@ -185,6 +185,14 @@
  .stitle{font-size:1.35em;color:#1C0D2E}.ssub{font-size:.88em;color:#94a3b8;margin-top:3px}
  .sx{background:none;border:0;font-size:1.3em;color:#94a3b8;cursor:pointer;padding:2px 6px;border-radius:8px}.sx:hover{color:#E33D78;background:#fdf2f7}
  .sbody{padding:14px 22px 20px;overflow:auto}
+ .corrpanel{width:min(760px,100%)}
+ table.corr{border-collapse:collapse;width:100%;font-size:.9em}
+ table.corr th{font-weight:normal;color:#544273;background:rgba(120,166,199,.12);padding:8px 10px;text-align:center;border-bottom:1px dashed #cbd5e1}
+ table.corr th:first-child,table.corr td:first-child{text-align:left}
+ table.corr td{padding:6px 10px;border-bottom:1px dashed rgba(84,66,115,.12);text-align:center}
+ table.corr tr:hover td{background:#fdf2f7}
+ table.corr td.bad{color:#E33D78}table.corr td.ok{color:#4ade80}
+ .corract{display:flex;justify-content:flex-end;margin-top:14px}
  .ssec{margin:6px 0 18px}.ssec h4{margin:0 0 8px;font-weight:normal;font-size:1.08em;color:#544273}.ssec .hint{font-size:.85em;color:#94a3b8;margin:-4px 0 10px}
  .modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
  .mcard{border:2px solid rgba(84,66,115,.15);border-radius:14px;padding:12px 14px;cursor:pointer;transition:border-color .2s,box-shadow .2s,transform .2s;background:#fff}
@@ -317,6 +325,13 @@
       </div>
     </div>
 
+    <div class="smodal" id="corrModal" onclick="if(event.target===this)closeCorr()">
+      <div class="spanel corrpanel" role="dialog" aria-label="Корректировка потребности месяца">
+        <div class="shead"><div><div class="stitle">📋 Корректировка потребности месяца</div><div class="ssub" id="corrSub"></div></div><button class="sx" onclick="closeCorr()" title="Закрыть (Esc)">✕</button></div>
+        <div class="sbody"><div id="corrBody"></div><div class="corract"><button class="btn2" onclick="exportCorr()">⬇ Excel</button></div></div>
+      </div>
+    </div>
+
 
     <div class="sechead">
       <div class="sec" id="h1">Заявка менеджера</div>
@@ -343,7 +358,7 @@
   </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="need_calc.js?v=20261120b"></script>
+<script src="need_calc.js?v=20261209"></script>
 <script src="../beautyart-home/auth.js?v=20261021"></script>
 <script>
 function toggleNav(btn) {
@@ -380,6 +395,7 @@ const parseISO=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d
 const addD=(s,n)=>{const d=parseISO(s);d.setDate(d.getDate()+n);return localISO(d);};
 const keyOfMonday=d=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-((x.getDay()+6)%7));return localISO(x);};
 const ddmm=s=>{const d=parseISO(s);return `${pad(d.getDate())}.${pad(d.getMonth()+1)}`;};
+const ymLbl=ym=>ym.split('-').reverse().join('.');
 const monthOfWeek=w=>addD(w,3).slice(0,7);
 function isoWeeksOfMonth(ym){const[y,m]=ym.split('-').map(Number);let w=keyOfMonday(new Date(y,m-1,1));if(monthOfWeek(w)!==ym)w=addD(w,7);const out=[];while(monthOfWeek(w)===ym){out.push(w);w=addD(w,7);}return out;}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -409,8 +425,10 @@ let PROD=[],NOBOX=[],DEM=new Map(),DEM_AT='',SEED={},ACTIVE=new Set(),WEEKS={};
 // вариант расчёта спроса (17.11.2026, решения владельца): 'ads28' — как раньше (среднесуточные продажи кластера за 28 дн, API Ozon);
 // 'best5' — лучшая неделя товара за 5 последних закрытых недель (заказы, шт — sales_plan_weeks.qty = Σ product_sales) ÷ 7,
 // по кластерам — по долям ads_cluster (структура кластеров Ozon, уровень — лучшей недели); недели без остатка не исключаются.
+// 'auto' (09.12.2026, решения владельца) — автовыбор: заказ считается по факту последней полностью закрытой недели (то же число,
+// что у 'last1'); если факт отклоняется от плана ISO той же недели больше 10% — появляется «Корректировка потребности месяца».
 // Хранится в неделе (purchase_weeks.demand_mode), меняется в черновике; после отправки спрос — из снимка строк.
-let BEST={},BEST_W=[],HAS_MODE=false,MODE_NEW='ads28';
+let BEST={},BEST_W=[],HAS_MODE=false,MODE_NEW='auto';
 // повышение спроса по группам (17.11.2026, решения владельца): ползунок 0…100% → спрос группы × (1 + %/100); хранится в неделе (purchase_weeks.demand_boost)
 let HAS_BOOST=false, BOOST_NEW={};
 const GRP_BY_OFFER=[[/^WIPE-/,'Салфетки хлопковые'],[/^GLV-NIT-/,'Перчатки нитриловые'],[/^GLV-VIN-/,'Перчатки виниловые'],[/^GLV-ELM-/,'Перчатки эластомерные'],[/^GLV-LAT-/,'Перчатки латексные']];
@@ -425,14 +443,18 @@ let EXCL=new Set(),HAS_EXCL=false;
 // 'last1' (17.11.2026, решение владельца) — последняя закрытая неделя товара (заказы ÷ 7), по кластерам — в долях ads_cluster, как best5
 // 'plan' (08.12.2026, решение владельца) — по плану продаж: спрос товара = план месяца ÷ эфф. дни месяца (план разложен по дням однородно),
 //   по кластерам — в долях ads_cluster, как best5/last1; план месяца недели — из sales_plan (PLANS)
-const MODES=[['ads28','Продажи за 28 дней'],['best5','Лучшая неделя товара за 5 последних недель'],['last1','Последняя закрытая неделя'],['plan','По плану продаж']];
-const weekQ=(bw,m)=>m==='best5'?(bw?.q||0):m==='last1'?(bw?.all?.[BEST_W[4]]||0):0;
+// 'auto' (09.12.2026, решение владельца) — автовыбор (по умолчанию для новых недель): спрос = факт последней закрытой недели (как last1)
+const MODES=[['auto','Автовыбор: по факту последней недели'],['ads28','Продажи за 28 дней'],['best5','Лучшая неделя товара за 5 последних недель'],['last1','Последняя закрытая неделя'],['plan','По плану продаж']];
+const weekQ=(bw,m)=>m==='best5'?(bw?.q||0):(m==='last1'||m==='auto')?(bw?.all?.[BEST_W[4]]||0):0;
 // спрос товара в день по плану продаж: план месяца недели (sales_plan) ÷ эффективные дни этого месяца
 function planDayOf(p){ const m=monthOfWeek(WEEK), q=PLANS[m]?.[p.product_id]||0; return q>0?q/effM(m):0; }
 let MODE_FORCE=null, STEP_SEEN={};
-const MODE=()=>MODE_FORCE||(WEEKS[WEEK]?(WEEKS[WEEK].demand_mode||'ads28'):MODE_NEW);
+const MODE=()=>MODE_FORCE||(WEEKS[WEEK]?(WEEKS[WEEK].demand_mode||MODE_NEW):MODE_NEW);
 let WEEK=addD(keyOfMonday(new Date()),7),F='all',OPEN=null,OPEN1=new Set(),OPEN2=new Set(),OPEN3=new Set(),K1=[],K2=[],K3=[],NEED_ST=null;
 let WLT={},LT_SRC='',LINES=new Map(),PREV=new Map(),SUP={},NEEDS={},MONTH_REQ={},MONTH_W={},MWEEKS=[],MODEL=[],DEBT={},FACT_OK=true;
+// корректировка потребности месяца (09.12.2026): NEED_CTX / NEED_SET — контекст и настройки потребности (need_calc.js, черновик),
+// CORR — позиции для формы «артикул · было · стало · разница» (см. correctionModel)
+let NEED_CTX=null,NEED_SET=null,CORR=[];
 
 async function go(){
   if(!await BA_AUTH.login(SUPABASE_URL,HD))return;
@@ -506,10 +528,12 @@ async function loadWeek(){
   // потребность месяца: в черновике (или не создана) — расчёт need_calc.js, как на экране need.html; после отправки — сохранённая
   const mdb={}; nm.forEach(m=>mdb[m.month]=m); NEED_ST=mdb[month]?.status||null;
   const ndb={}; nd.forEach(n=>ndb[n.product_id]=n);
-  NEEDS={};
+  NEEDS={}; NEED_CTX=null; NEED_SET=null;
   if(!NEED_ST||NEED_ST==='draft'){
     // новая формула (20.11.2026): needFetch загружает всё сам — план ISO-месяца, сроки и настройки потребности месяца
-    (await needFetch(SUPABASE_URL,HD,month)).model.forEach(p=>{ if(!p.nobox) NEEDS[p.product_id]=p.ag??p.need; });
+    const nf=await needFetch(SUPABASE_URL,HD,month);
+    NEED_CTX=nf.ctx; NEED_SET=nf.set;
+    nf.model.forEach(p=>{ if(!p.nobox) NEEDS[p.product_id]=p.ag??p.need; });
   }else nd.forEach(n=>NEEDS[n.product_id]=n.agreed_boxes??n.need_boxes);
   MONTH_REQ={}; mr.forEach(l=>{ MONTH_REQ[l.product_id]=(MONTH_REQ[l.product_id]||0)+(l.requested_boxes||0); });
   MONTH_W={}; MWEEKS=[...mWeeks].sort(); mr.forEach(l=>{ const o=MONTH_W[l.product_id]=MONTH_W[l.product_id]||{}; o[l.week]=(o[l.week]||0)+(l.requested_boxes||0); });
@@ -622,7 +646,7 @@ function pagerHtml(pg,pages,total,fn){ const nums=Array.from({length:pages},(_,i
 function ltPage(i){ LT_PAGE=i; renderLT(); }
 function openSet(){ document.getElementById('setModal').classList.add('on'); renderLT(); }
 function closeSet(){ document.getElementById('setModal').classList.remove('on'); }
-document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeSet(); });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ const c=document.getElementById('corrModal'); if(c&&c.classList.contains('on')) closeCorr(); else closeSet(); } });
 function modeTotals(){
   const out={};
   for(const [k] of MODES){ MODE_FORCE=k; build(); let box=0,pal=0; MODEL.forEach(p=>p.rows.forEach(r=>{ const b=r.calc||0; box+=b; if(p.boxes_per_pallet>0) pal+=b/p.boxes_per_pallet; })); out[k]={box,pal}; }
@@ -634,7 +658,7 @@ function renderLT(){
   document.getElementById('setSub').innerHTML=live?'':'🔒 только просмотр — заявка отправлена';
   if(!document.getElementById('setModal').classList.contains('on')) return;
   const md=MODE(), mEd=HAS_MODE&&live, tot=live?modeTotals():null;
-  const MD={ads28:'Среднесуточные продажи кластера за 28 дней из API Ozon.',best5:'Лучшая неделя товара за период; распределение по кластерам — в долях спроса Ozon.',last1:'Последняя закрытая неделя товара; распределение по кластерам — в долях спроса Ozon.',plan:'План продаж месяца, разложенный по дням однородно; распределение по кластерам — в долях спроса Ozon.'};
+  const MD={auto:'Заказ по факту последней закрытой недели. Если факт отклоняется от плана больше 10% — появится корректировка потребности месяца.',ads28:'Среднесуточные продажи кластера за 28 дней из API Ozon.',best5:'Лучшая неделя товара за период; распределение по кластерам — в долях спроса Ozon.',last1:'Последняя закрытая неделя товара; распределение по кластерам — в долях спроса Ozon.',plan:'План продаж месяца, разложенный по дням однородно; распределение по кластерам — в долях спроса Ozon.'};
   let h=`<div class="ssec"><h4>Методика расчёта</h4>${HAS_MODE?'':'<div class="hint bad">Нужен SQL 2026-11-17_purchase_weeks_demand_mode.sql — до него только «как сейчас».</div>'}<div class="modes">`
     +MODES.map(([k,t])=>`<div class="mcard${k===md?' on':''}${mEd?'':' dis'}" ${mEd&&k!==md?`onclick="setMode('${k}')"`:''}><div class="mt"><span class="mdot"></span>${t}</div><div class="md">${MD[k]}</div>${tot?`<div class="mv"><div><b>${nf.format(tot[k].box)}</b><span>коробов</span></div><div><b>${nf.format(Math.round(tot[k].pal*10)/10)}</b><span>паллет</span></div></div>`:''}</div>`).join('')
     +`</div>`;
@@ -658,6 +682,15 @@ function renderLT(){
       +`</table>${items.length>LT_PER?pagerHtml(BT_PAGE,pages,items.length,'btPage'):''}</div>`;
   }
   h+=`</div>`;
+  // Корректировка потребности месяца (09.12.2026, решение владельца): только в черновике; в базу не пишем — показ и Excel
+  if(live){
+    CORR=correctionModel();
+    h+=`<div class="ssec"><h4>Корректировка потребности месяца</h4>`
+      +(CORR.length
+        ? `<div class="hint">Факт последней закрытой недели отклоняется от плана больше 10%, и пересчитанная потребность — от актуальной. «Стало»: прошедшие дни — по фактическим продажам, будущие — по среднесуточным последней недели.</div><button class="btn2" onclick="openCorr()">📋 Сформировать форму корректировки (${CORR.length})</button>`
+        : `<div class="hint">Нет позиций: отклонение факта от плана и от актуальной потребности — в пределах 10%.</div>`)
+      +`</div>`;
+  } else CORR=[];
   const used=new Set(); MODEL.forEach(p=>p.rows.forEach(r=>used.add(r.c)));
   const names=[...new Set([...Object.keys(WLT),...used])].sort((a,b)=>a.localeCompare(b,'ru'));
   // «Заказ запрещён» — справочник кластеров (не неделя): действует сразу на черновики и потребность; меняется в любой момент
@@ -778,11 +811,13 @@ function planTip(ps){ const P=(a,b)=>ps.reduce((s,p)=>s+pSum(PID(p),a,b),0), F=(
 async function loadSales(month){
   if(SALES_M===month) return;
   const r=isoRange(month,addD(localISO(new Date()),-1)); PLANS={}; SALESD={}; ISO=null;
+  // план и факт последней закрытой недели (для автовыбора и корректировки) — могут быть в предыдущем месяце
+  const lw=BEST_W[4], months=[...new Set([...r.months, lw?lw.slice(0,7):null].filter(Boolean))], salesFrom=lw&&lw<r.from?lw:r.from;
   const byOffer={}; PROD.forEach(p=>byOffer[p.offer_id]=p.product_id);
-  (await getAll(`/rest/v1/sales_plan?select=month,product_id,plan_qty&month=in.(${r.months.map(m=>'"'+m+'"').join(',')})&order=month,product_id`)).forEach(x=>{ if(x.plan_qty>0) (PLANS[x.month]=PLANS[x.month]||{})[x.product_id]=Number(x.plan_qty); });
+  (await getAll(`/rest/v1/sales_plan?select=month,product_id,plan_qty&month=in.(${months.map(m=>'"'+m+'"').join(',')})&order=month,product_id`)).forEach(x=>{ if(x.plan_qty>0) (PLANS[x.month]=PLANS[x.month]||{})[x.product_id]=Number(x.plan_qty); });
   SPLAN=PLANS[month]||{};
   // product_sales — по складам: суммируем по дням; постранично с сортировкой по полному ключу
-  if(r.end) (await getAll(`/rest/v1/product_sales?select=offer_id,sale_date,qty&sale_date=gte.${r.from}&sale_date=lte.${r.end}&order=sale_date,offer_id,warehouse_name`)).forEach(x=>{ const pid=byOffer[x.offer_id]; if(pid==null) return; const o=SALESD[pid]=SALESD[pid]||{}; o[x.sale_date]=(o[x.sale_date]||0)+(Number(x.qty)||0); });
+  if(r.end) (await getAll(`/rest/v1/product_sales?select=offer_id,sale_date,qty&sale_date=gte.${salesFrom}&sale_date=lte.${r.end}&order=sale_date,offer_id,warehouse_name`)).forEach(x=>{ const pid=byOffer[x.offer_id]; if(pid==null) return; const o=SALESD[pid]=SALESD[pid]||{}; o[x.sale_date]=(o[x.sale_date]||0)+(Number(x.qty)||0); });
   ISO=r; SALES_M=month;
 }
 const nShare=()=>{const w=isoWeeksOfMonth(monthOfWeek(WEEK));return {i:w.indexOf(WEEK)+1,n:w.length};};
@@ -804,13 +839,19 @@ let TIPS=[];
 function demTip(p){
   const d=p.dem||{}, b=d.best;
   if(d.mode==null) return {h:'Спрос, шт/дн',m:'Снимок на момент отправки заявки'};
-  const used=d.mode!=='ads28'&&d.sumAds>0?d.mode:'ads28', lw=b&&b.all[BEST_W[4]]!=null?b.all[BEST_W[4]]:null;
+  const usedRaw=d.mode!=='ads28'&&d.sumAds>0?d.mode:'ads28', used=usedRaw==='auto'?'last1':usedRaw, lw=b&&b.all[BEST_W[4]]!=null?b.all[BEST_W[4]]:null;
   const rows=[['Продажи за 28 дней',nf.format(d.sumAds)+' шт/дн',used==='ads28'?'G':''],null,
     ['Последняя закрытая неделя',lw!=null?nf.format(lw/7)+' шт/дн':'—',used==='last1'?'G':''],null,
     ['Лучшая неделя за 5 недель',b&&b.q?nf.format(b.q/7)+' шт/дн':'—',used==='best5'?'G':''],
     ...BEST_W.map(w=>['  неделя '+ddmm(w),b&&b.all[w]!=null?nf.format(b.all[w])+' шт':'—']),
     null,
     ['По плану продаж',planDayOf(p)>0?nf.format(planDayOf(p))+' шт/дн':'—',used==='plan'?'G':'']];
+  // автовыбор (09.12.2026): план и факт последней полностью закрытой недели и отклонение факт/план
+  if(usedRaw==='auto'){
+    const lp=lwPlanDay(p), lf=lwFactDay(p), dv=lp>0?Math.abs(lf-lp)/lp:null;
+    rows.push(null,['План последней недели',lp>0?nf.format(lp)+' шт/дн':'—'],['Факт последней недели',nf.format(lf)+' шт/дн','G'],
+      ['Отклонение факт/план',dv==null?'—':Math.round(dv*100)+'%',dv==null?'':dv>0.1?'r':'g']);
+  }
   const bst=boostOf(p), own=BOOST()['p:'+p.product_id]!=null;
   if(bst) rows.push(null,[own?'Повышение спроса товара':'Повышение спроса группы','+'+bst+'%','G'],['В расчёте',nf.format(S(p.rows,r=>r.ads))+' шт/дн','G']);
   return {h:'Спрос',rows,m:d.mode!=='ads28'&&!(d.sumAds>0)?'Методика не применена: спроса Ozon по кластерам нет — делить не по чему':''};
@@ -833,6 +874,51 @@ function needCells(p){
 // итог группы / всех товаров: Σ факт ÷ Σ цели к сегодня (только товары с потребностью / с планом)
 function pctSum(v){const hn=v.filter(hasNeed), hp=v.filter(hasPlan);return {nF:S(hn,mNowOf),nT:S(hn,needTo),nN:S(hn,mNeedOf),pF:S(hp,factS),pT:S(hp,planTo),pN:S(hp,planM)};}
 function grpPct(g){const x=pctSum(g);return (x.nN>0?` · потребность ${needDisp(x.nF,x.nN)}`:'')+(x.pN>0&&ISO?.end?` · план продаж ${planDisp(x.pF,x.pT,x.pN)}`:'');}
+
+// ===== Корректировка потребности месяца (09.12.2026, решения владельца; ИП) =====
+// Автовыбор: сравнение среднесуточных последней полностью закрытой недели по плану ISO (п.1) и по факту (п.2).
+// В форму «артикул · было · стало · разница» попадают товары, где отклонение факт/план > 10% И отклонение «стало» от
+// актуальной потребности («было», purchase_needs) > 10% (товары без плана не попадают; «было» = 0 и «стало» > 0 — попадают).
+// «Стало» — пересчёт потребности (need_calc.js, needBuild с гибридным спросом): прошедшие дни по фактическим продажам,
+// будущие — по среднесуточным факта последней недели. В базу не пишем — только показ и Excel.
+const lwPlanDay=p=>{const w=BEST_W[4];let s=0;for(let i=0;i<7;i++) s+=pDay(p.product_id,addD(w,i));return s/7;};
+const lwFactDay=p=>((BEST[p.product_id]?.all?.[BEST_W[4]])||0)/7;
+const lwDev=p=>{const pl=lwPlanDay(p);return pl>0?Math.abs(lwFactDay(p)-pl)/pl:null;};
+function correctionModel(){
+  CORR=[];
+  if(!NEED_CTX||!NEED_SET) return CORR;
+  const cut=addD(localISO(new Date()),-1), factAvg=id=>((BEST[id]?.all?.[BEST_W[4]])||0)/7;
+  const hyb={cut,actual:(id,d)=>{const o=SALESD[id];return o?(o[d]||0):0;},factAvg};
+  const model=needBuild({...NEED_CTX,set:NEED_SET,cost:{},live:true,hyb});
+  CORR=model.filter(mp=>{
+    if(mp.nobox) return false;
+    const dev=lwDev(mp); if(dev==null||!(dev>0.10)) return false;          // отклонение факт/план > 10%
+    const was=NEEDS[mp.product_id]; if(was==null) return false;             // нет актуальной потребности — сравнивать не с чем
+    const became=mp.calc||0, d2=was>0?Math.abs(became-was)/was:(became>0?Infinity:0);
+    return d2>0.10;                                                         // отклонение от актуальной потребности > 10%
+  }).map(mp=>{const was=NEEDS[mp.product_id], became=mp.calc||0; return {offer_id:mp.offer_id,name:mp.name,was,became,diff:became-was,dev:lwDev(mp)};})
+    .sort((a,b)=>b.diff-a.diff||b.dev-a.dev||a.offer_id.localeCompare(b.offer_id));
+  return CORR;
+}
+function closeCorr(){ document.getElementById('corrModal').classList.remove('on'); document.getElementById('setModal').classList.add('on'); }
+function openCorr(){
+  const body=document.getElementById('corrBody');
+  body.innerHTML=!CORR.length?'<div class="mute">Нет позиций для корректировки.</div>'
+    :`<table class="corr"><colgroup><col style="width:40%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup>`
+     +`<thead><tr><th>Артикул</th><th class="n">Было, кор.</th><th class="n">Стало, кор.</th><th class="n">Разница, кор.</th></tr></thead><tbody>`
+     +CORR.map(c=>`<tr><td>${esc(c.offer_id)}</td><td class="n">${nf.format(c.was)}</td><td class="n">${nf.format(c.became)}</td><td class="n ${c.diff>0?'bad':c.diff<0?'ok':''}">${(c.diff>0?'+':'')+nf.format(c.diff)}</td></tr>`).join('')
+     +`</tbody></table>`;
+  document.getElementById('corrSub').textContent=CORR.length?`${ymLbl(monthOfWeek(WEEK))} · ${CORR.length} поз. · в коробах`:'';
+  document.getElementById('setModal').classList.remove('on');
+  document.getElementById('corrModal').classList.add('on');
+}
+function exportCorr(){
+  if(!window.XLSX){ document.getElementById('err').textContent='Не загрузилась библиотека Excel — обновите страницу'; return; }
+  if(!CORR.length) return;
+  const ws=XLSX.utils.aoa_to_sheet([['Артикул','Было','Стало','Разница'],...CORR.map(c=>[c.offer_id,c.was,c.became,c.diff])]);
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Корректировка');
+  XLSX.writeFile(wb,`Корректировка_потребности_${ENTITY}_${monthOfWeek(WEEK)}.xlsx`);
+}
 // карточка-подсказка ячеек таблицы заявки; ячейка без своей подсказки показывает title
 function ptipHtml(o){return `${o.t!=null?`<div>${esc(o.t)}</div>`:''}${o.h!=null?`<div class="h">${esc(o.h)}</div>`:''}${o.rows?`<table>${o.rows.map(r=>{if(!r) return '<tr class="gap"><td colspan="2"></td></tr>'; const [l,v,c,big]=r; return `<tr class="${[big?'big':'',c==='G'?'rg':''].join(' ').trim()}"><td>${esc(l).replace(/^ {2}/,'&nbsp;&nbsp;&nbsp;')}</td><td class="v ${c&&c!=='G'?c:''}">${esc(String(v))}</td></tr>`;}).join('')}</table>`:''}${o.m?`<div class="m">${esc(o.m)}</div>`:''}`;}
 let CTIPS=[];
