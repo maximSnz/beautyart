@@ -42,32 +42,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - name: Пропустить, если загрузка уже прошла или wb-products-sync ничего не синхронизировал
+      - name: Пропустить, если день уже загружен (прогон того же московского дня) или загрузка идёт
         id: guard
         if: github.event_name == 'workflow_run' || (github.event_name == 'schedule' && github.event.schedule == '0 3 * * *')
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # Загрузка всегда идёт «за вчера» по Москве — значит у прогонов одного московского дня цель одна, и достаточно
+          # пропускать только прогоны текущего дня, а не любые за 12 ч. 10.12.2026: задержанный планировщиком GitHub
+          # запуск (09.12 стартовал ~19:00 Мск вместо 06:00 и загрузил 08.12) попадал в 12-часовое окно следующей ночи
+          # и гасил загрузку нового дня — данных за 09.12 не было до ручного запуска. Загрузка идемпотентна.
+          # «Загрузкой» считается только прогон, у которого шаг загрузки реально выполнился: пропущенный сторожем
+          # прогон тоже имеет итог success, и без этой проверки пропуски накапливались бы цепочкой.
           skip=0
-          if [ "${{ github.event_name }}" = "workflow_run" ]; then
-            rid="${{ github.event.workflow_run.id }}"
-            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/jobs" --jq '[.jobs[].steps[]|select(.conclusion=="skipped")|select(.name|test("Sync"))]|length' 2>/dev/null || echo 0)
-            echo "Пропущено шагов синхронизации в запуске wb-products-sync $rid: ${n:-0}"
-            [ "${n:-0}" -gt 0 ] && skip=1
-          else
-            # Загрузкой считается только прогон, у которого шаг загрузки реально выполнился: пропущенный
-            # сторожем прогон тоже имеет итог success, и без этой проверки пропуски накапливались бы цепочкой.
-            since=$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-            rows=$(gh run list --repo "$GITHUB_REPOSITORY" -w wb-daily-load.yml -L 50 --json databaseId,status,conclusion,createdAt 2>/dev/null | jq -r --argjson self "$GITHUB_RUN_ID" --arg since "$since" '.[]|select(.databaseId!=$self)|select(.createdAt>$since)|select(.status=="in_progress" or .status=="queued" or .conclusion=="success")|"\(.databaseId) \(.status)"' 2>/dev/null || echo "")
-            while read -r rid st; do
-              [ -z "$rid" ] && continue
-              if [ "$st" = "in_progress" ] || [ "$st" = "queued" ]; then skip=1; break; fi
-              n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/jobs" --jq '[.jobs[].steps[]|select(.name|test("Supabase"))|select(.conclusion=="success")]|length' 2>/dev/null || echo 0)
-              echo "Прогон $rid: успешных шагов загрузки ${n:-0}"
-              [ "${n:-0}" -gt 0 ] && { skip=1; break; }
-            done <<< "$rows"
-          fi
+          today=$(TZ=Europe/Moscow date +%F)
+          rows=$(gh run list --repo "$GITHUB_REPOSITORY" -w wb-daily-load.yml -L 50 --json databaseId,status,conclusion,createdAt 2>/dev/null | jq -r --argjson self "$GITHUB_RUN_ID" '.[]|select(.databaseId!=$self)|select(.status=="in_progress" or .status=="queued" or .conclusion=="success")|"\(.databaseId)\t\(.status)\t\(.createdAt)"' 2>/dev/null || echo "")
+          while IFS=$'\t' read -r rid st created; do
+            [ -z "$rid" ] && continue
+            cday=$(TZ=Europe/Moscow date -d "$created" +%F 2>/dev/null || echo "$created")
+            [ "$cday" = "$today" ] || continue
+            if [ "$st" = "in_progress" ] || [ "$st" = "queued" ]; then echo "Прогон $rid ($created): уже идёт — пропуск"; skip=1; break; fi
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/jobs" --jq '[.jobs[].steps[]|select(.name|test("Supabase"))|select(.conclusion=="success")]|length' 2>/dev/null || echo 0)
+            echo "Прогон $rid ($created): успешных шагов загрузки ${n:-0}"
+            [ "${n:-0}" -gt 0 ] && { skip=1; break; }
+          done <<< "$rows"
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         if: steps.guard.outputs.skip != '1'
