@@ -377,7 +377,7 @@ const ENTITY='ИП';
 const SUPABASE_URL='https://jvoofakrkhzoblhhuyvr.supabase.co';
 const ANON='sb_publishable_IA4ReUU9xTL7hb_sbsHaFA_LPATJazE';
 const HD={apikey:ANON,Authorization:'Bearer '+ANON};
-function matrixOf(offer){ return (/^(CAP|GLV|SEAL|RNC)-/.test(offer))?'m1':'m2'; }
+function matrixOf(offer){ return (/^(?:CAP|GLV|SEAL|RNC(?!-COAT-YEL$))-/.test(offer))?'m1':'m2'; }   // ИП: Илья — CAP/GLV/SEAL/RNC, кроме RNC-COAT-YEL (Ольга, 10.12.2026)
 const MGR={m1:'Илья',m2:'Ольга'};
 const STAGES=[['draft','Заявка менеджера · пн'],['at_buyer','Закупщик: ФФ и согласование · до чт'],['distribution','Распределение по кластерам'],['closed','Закрыта']];
 // «Согласовано», ФФ, согласовано и факт — в сводной заявке поставщику (beautyart-home/supply.html, 16.11.2026): здесь блок закупщика — только просмотр

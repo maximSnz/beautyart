@@ -577,7 +577,7 @@ const wfmt=(k,v)=>{ if(k==='qty'||k==='sales'){ const r=Math.round(v*100)/100; r
 const localISO=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const daysBetween=(a,b)=>Math.round((b-a)/86400000);
 const ddmm=iso=>iso.slice(8,10)+'.'+iso.slice(5,7);
-function matrixOf(offer){ return (/^(CAP|GLV|SEAL|RNC)-/.test(offer))?'m1':'m2'; }
+function matrixOf(offer){ return (/^(?:CAP|GLV|SEAL|RNC(?!-COAT-YEL$))-/.test(offer))?'m1':'m2'; }   // ИП: Илья — CAP/GLV/SEAL/RNC, кроме RNC-COAT-YEL (Ольга, 10.12.2026)
 function monthOfWeekISO(iso){
   const d=parseW(iso);
   const monday=new Date(d); monday.setDate(d.getDate()-((d.getDay()+6)%7));

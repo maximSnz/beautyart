@@ -300,7 +300,7 @@ const ENTITY='ИП';
 const SUPABASE_URL='https://jvoofakrkhzoblhhuyvr.supabase.co';
 const ANON='sb_publishable_IA4ReUU9xTL7hb_sbsHaFA_LPATJazE';
 const HD={apikey:ANON,Authorization:'Bearer '+ANON};
-function matrixOf(offer){ return (/^(CAP|GLV|SEAL|RNC)-/.test(offer))?'m1':'m2'; }
+function matrixOf(offer){ return (/^(?:CAP|GLV|SEAL|RNC(?!-COAT-YEL$))-/.test(offer))?'m1':'m2'; }   // ИП: Илья — CAP/GLV/SEAL/RNC, кроме RNC-COAT-YEL (Ольга, 10.12.2026)
 const MGR={m1:'Илья',m2:'Ольга'};
 const STAGES=[['draft','Расчёт и заказ менеджеров'],['at_buyer','Закупщик: согласование с поставщиками'],['closed','Согласована']];
 const STAGE_BTN={draft:'Отправить закупщику',at_buyer:'Согласовано'};

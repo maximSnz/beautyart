@@ -7,7 +7,7 @@
 // Режимы: WRITE=1 — запись в базу; иначе ПРОВЕРКА: всё считается и сверяется с базой, в базу ничего не пишется.
 // Репозиторий публичный — в лог только счётчики и расхождения в процентах; рублей, штук и артикулов в логе нет.
 import fs from 'node:fs';
-const M1=/^(CAP|GLV|SEAL|RNC)-/;           // matrixOf ИП (как в weekly.html / plan.html этого репозитория)
+const M1=/^(?:CAP|GLV|SEAL|RNC(?!-COAT-YEL$))-/;   // matrixOf ИП (как в weekly.html / plan.html этого репозитория); RNC-COAT-YEL — Ольга (10.12.2026)
 const OZON='https://api-seller.ozon.ru';
 const H={'Client-Id':process.env.OZON_CLIENT_ID,'Api-Key':process.env.OZON_API_KEY,'Content-Type':'application/json'};
 const SB=process.env.SUPABASE_URL, SR={apikey:process.env.SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`};
