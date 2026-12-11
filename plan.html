@@ -3173,8 +3173,8 @@ function adjCalc(s,MK){
   else if(tP>n.P+0.5)out.parts.push(`цену +${fmt(tP-n.P)} ₽`);
   const limT=Math.max(0,(unitPct(C,tP,0)-NET_FLOOR)*C.b);   // лимит ДРР при целевой цене (для 5%)
   tD=Math.min(ADJ_DRR_MIN,limT);
-  if(n.D!=null&&n.D>tD+0.05)out.parts.push(`рекламу −${Math.round((1-tD/n.D)*100)}%`);
-  else if(n.D==null?tD>0:n.D<tD-0.05)out.parts.push(`рекламу до ${f1(ADJ_DRR_MIN)}%`);
+  if(n.D!=null&&n.D>tD+0.05)out.parts.push(`рекламу −${Math.round((1-tD/n.D)*100)}%`);            // ДРР выше цели — срезать
+  else if(tD>0&&(n.D==null||n.D<tD-0.05))out.parts.push(n.D>0.05?`рекламу +${Math.round((tD/n.D-1)*100)}%`:`рекламу до ${f1(ADJ_DRR_MIN)}%`);   // ниже 1,5% реклама не работает — поднять
   out.tP=tP;out.tD=tD;out.limT=limT;
   out.margNew=tD!=null?unitPct(C,tP,tD):null;
   return out;
@@ -3183,7 +3183,7 @@ function adjTip(r){
   const a=[];
   if(r.P!=null)a.push(`Цена заказов ${fmt(r.P)} ₽${r.thin?' (за 7 дней — в последнем дне один заказ)':' (день '+(r.day?ddmm(r.day):'—')+')'}`);
   if(r.be!=null)a.push(`лимит ДРР ${f1(r.be)}% при цене ${fmt(r.P)} ₽ — маржинальность ${NET_FLOOR}%`);
-  if(r.limT!=null)a.push(`при целевой цене ${fmt(r.tP)} ₽ лимит ДРР ${f1(r.limT)}% — ставим ${f1(ADJ_DRR_MIN)}%`);
+  if(r.limT!=null)a.push(`при целевой цене ${fmt(r.tP)} ₽ лимит ДРР ${f1(r.limT)}%, целевой ДРР ${f1(ADJ_DRR_MIN)}%${r.D!=null?` (сейчас ${f1(r.D)}%)`:''}`);
   if(r.p5!=null)a.push(`цена для ${NET_FLOOR}% при текущем ДРР — ${fmt(r.p5)} ₽`);
   if(r.our!=null&&r.med!=null)a.push(`у покупателя мы ${fmt(r.our)} ₽, медиана всех участников группы с эталоном ${fmt(r.med)} ₽ (${r.nCmp})${r.top?`, коридор ±${Math.round(SH_COMP_TOL*100)}% до ${fmt(r.top)} ₽`:''}`);
   if(r.lst&&r.lst.length)a.push('участники: '+r.lst.map(o=>`${o.seller} ${fmt(o.p)} ₽${o.role==='etalon'?' (эталон)':''}`).join(', '));
