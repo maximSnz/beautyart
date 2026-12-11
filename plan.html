@@ -2102,19 +2102,22 @@ const OZON_COMM_EDGE=300, OZON_COMM={low:23,high:51};
 // t = налог × выручка P ÷ GMV, u = (себестоимость на дату × выкупленные шт − расходы на штуку) ÷ заказанные шт, b = GMV ÷ выручка заказов
 function pulseCal(pid,byDayCh,byDaySales,byDayRev,todayISO){
   const med=a=>{ const b=[...a].sort((x,y)=>x-y), m=b.length>>1; return b.length%2?b[m]:(b[m-1]+b[m])/2; };
-  const to=addDaysISO(todayISO,-8), fr=addDaysISO(to,-27), W=[], T={low:{c:0,g:0},high:{c:0,g:0}}; let oqAll=0,orAll=0;
+  const to=addDaysISO(todayISO,-8), fr=addDaysISO(to,-27), W=[], WR={low:[],high:[]}; let oqAll=0,orAll=0;
   for(let i=0;i<4;i++){ const f=addDaysISO(fr,i*7); let gmv=0,prop=0,unit=0,revP=0,cogs=0,oq=0,orev=0,comm=0;
+    const T={low:{c:0,g:0},high:{c:0,g:0}};
     for(let k=0;k<7;k++){ const d=addDaysISO(f,k), g=byDayCh.get(d);
       if(g){ gmv+=g.gmv; prop+=g.prop; unit+=g.unit; revP+=g.revP; comm+=g.comm; cogs+=costAt(pid,d).cost*g.sales; }
       const dq=byDaySales.get(d)||0, dr=byDayRev.get(d)||0; oq+=dq; orev+=dr;
       if(g&&g.gmv>0&&dq>0&&dr>0){ const s=T[dr/dq>OZON_COMM_EDGE?'high':'low']; s.c-=g.comm; s.g+=g.gmv; } }
     oqAll+=oq; orAll+=orev;
+    if(T.low.g>0)WR.low.push(T.low.c/T.low.g);
+    if(T.high.g>0)WR.high.push(T.high.c/T.high.g);
     if(gmv>0&&oq>0&&orev>0)W.push({b:gmv/orev,r:prop/gmv,r0:(prop-comm)/gmv,t:TAX_RATE*revP/gmv,u:(cogs-unit)/oq}); }
   const C={ok:W.length>0,from:fr,to,p0:oqAll>0?orAll/oqAll:null};
   if(C.ok){ C.b=med(W.map(w=>w.b)); C.r=med(W.map(w=>w.r)); C.t=med(W.map(w=>w.t)); C.u=med(W.map(w=>w.u));
-    // r0 — пропорциональные без комиссии; комиссия — по ступени цены: своя ставка товара, где есть дни в ступени, иначе ставка юрлиц
+    // r0 — пропорциональные без комиссии; комиссия — по ступени цены: ставка ступени — медиана недельных ставок (как r0), иначе ставка юрлиц
     C.r0=med(W.map(w=>w.r0));
-    C.comm={low:T.low.g>0?T.low.c/T.low.g:OZON_COMM.low/100,high:T.high.g>0?T.high.c/T.high.g:OZON_COMM.high/100,lowOwn:T.low.g>0,highOwn:T.high.g>0}; }
+    C.comm={low:WR.low.length?med(WR.low):OZON_COMM.low/100,high:WR.high.length?med(WR.high):OZON_COMM.high/100,lowOwn:WR.low.length>0,highOwn:WR.high.length>0}; }
   return C;
 }
 // ставка комиссии при цене заказа P: до 300 ₽ включительно — нижняя ступень, выше — верхняя
