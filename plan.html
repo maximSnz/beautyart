@@ -3127,15 +3127,17 @@ async function adjMarket(skus){
   const mem=await mktGet(`market_groups?grp_key=in.(${keys.map(k=>'"'+k+'"').join(',')})&select=grp_key,title,sku,role&order=grp_key,sku`);
   const all=[...new Set(mem.map(x=>x.sku))], y=localISO(new Date(Date.now()-864e5));
   const [rep,snap]=await Promise.all([
-    mktGet(`market_report?sku=in.(${all.join(',')})&select=sku,report_date,avg_price,seller&order=report_date.desc,sku`),
+    mktGet(`market_report?sku=in.(${all.join(',')})&select=sku,report_date,avg_price,drr_pct,seller&order=report_date.desc,sku`),
     mktGet(`market_price_snapshot?sku=in.(${all.join(',')})&day=gte.${addDaysISO(y,-14)}&select=sku,day,price,price_card,in_stock&order=day.desc,sku`).catch(e=>{if(e.noTable)return [];throw e;})]);
   const R1=new Map(),S1=new Map();rep.forEach(r=>{if(!R1.has(r.sku))R1.set(r.sku,r);});snap.forEach(r=>{if(!S1.has(r.sku))S1.set(r.sku,r);});
   const pr=z=>{const s=S1.get(z),v=s?mktMinP(s):null;return v!=null?v:(R1.get(z)?Number(R1.get(z).avg_price):null);};
   skus.forEach(s=>{const g=my.find(z=>z.sku===s);if(!g)return;
     const Gm=mem.filter(z=>z.grp_key===g.grp_key), comp=Gm.filter(z=>z.sku!==s);   // все участники группы, кроме нас
     const C=comp.map(z=>({sku:z.sku,role:z.role,p:pr(z.sku),seller:(R1.get(z.sku)||{}).seller||z.sku})).filter(o=>o.p>0);
+    const DL=comp.map(z=>({seller:(R1.get(z.sku)||{}).seller||z.sku,role:z.role,d:(R1.get(z.sku)||{}).drr_pct})).filter(o=>o.d!=null&&isFinite(Number(o.d))).map(o=>Number(o.d)).sort((a,b)=>a-b);
     const snapDay=S1.get(s)?S1.get(s).day:null;
     M.set(s,{our:pr(s),med:C.length?MKT_MED(C.map(o=>o.p)):null,n:C.length,list:C,
+      drr:DL.length?MKT_MED(DL):null,drrList:DL,                             // медиана ДРР участников (отчёт, включая эталон)
       src:snapDay?`снимок витрины ${ddmm(snapDay)}, наименьшая цена карточки у всех участников группы (эталон и мелкие включены)`:'средние цены отчёта рынка (снимков витрины нет)'});});
   return M;}
 function embedAdjToggle(){const n=document.getElementById('embedAdj');if(!n)return;const o=n.classList.toggle('open');document.getElementById('embedAdjHead').setAttribute('aria-expanded',o);}
@@ -3157,25 +3159,26 @@ function adjCalc(s,MK){
   out.be=be;out.p5=p5;out.pre=pre;
   const k=MK&&MK.our&&n.P?MK.our/n.P:null,med=MK?MK.med:null,top=med!=null?med*(1+SH_COMP_TOL):null;   // k — цена у покупателя ÷ цена продавца
   out.k=k;out.top=top;out.med=med;out.nCmp=MK?MK.n:0;out.src=MK?MK.src:null;out.our=MK?MK.our:null;out.lst=MK?MK.list:null;
-  // Суть панели (решения владельца 11.12.2026): держим цену в медиане конкурентов, а при этой цене ДРР укладываем в лимит
-  // для 5%; реклама должна иметь место — ДРР не ниже ADJ_DRR_MIN (1,5%), поэтому если медиана не даёт такой ДРР,
-  // цену поднимаем до цены, при которой 1,5% выходит при марже 5% (цена = максимум медианы и этой цены).
+  // Суть панели (решения владельца 11.12.2026): цена держится в медиане конкурентов, реклама — на уровне рынка, но чтобы
+  // она укладывалась в маржинальность 5%: целевой ДРР = максимум из ADJ_DRR_MIN (1,5% — ниже реклама не работает) и
+  // минимума из медианы ДРР рынка и лимита на потолке коридора (медиана цены +10%); цена — та, при которой этот ДРР
+  // выходит при марже 5% (не ниже медианной цены), даже если она выше потолка коридора (об этом — пометка).
   let tP=n.P,tD=n.D;
-  const p15=unitPriceFor(C,NET_FLOOR,ADJ_DRR_MIN);      // цена, при которой ДРР ADJ_DRR_MIN укладывается в лимит 5%
-  if(k&&med){
-    tP=med/k;
-    if(p15!=null&&p15>tP){tP=p15;out.note=`медиана ${fmt(med)} ₽ не оставляет места рекламе: ДРР ${f1(ADJ_DRR_MIN)}% выходит при цене ${fmt(p15)} ₽`;}
-  }else{
-    tP=p15!=null&&p15>n.P?p15:n.P;
-    out.note='группы сравнения нет — цена по ДРР '+f1(ADJ_DRR_MIN)+'%';
-  }
+  const tg=k&&top?top/k:null;                                        // потолок коридора в наших ценах (медиана +10%)
+  const limT=tg!=null?Math.max(0,(unitPct(C,tg,0)-NET_FLOOR)*C.b):null;   // лимит ДРР на потолке коридора
+  const rmed=MK?MK.drr:null;                                         // медиана ДРР участников группы (отчёт, с эталоном)
+  tD=Math.max(ADJ_DRR_MIN,rmed!=null?(limT!=null?Math.min(rmed,limT):rmed):ADJ_DRR_MIN);
+  const pTar=unitPriceFor(C,NET_FLOOR,tD);                           // цена, при которой целевой ДРР укладывается в 5%
+  if(k&&med){tP=med/k;if(pTar!=null&&pTar>tP)tP=pTar;}
+  else tP=pTar!=null&&pTar>n.P?pTar:n.P;
+  if(k&&med&&pTar==null)out.note=`при ДРР ${f1(tD)}% маржинальность ${NET_FLOOR}% не выходит ни при какой цене`;
+  else if(tg!=null&&pTar!=null&&pTar>tg)out.note=`ради ДРР ${f1(tD)}% цена выше верхней границы коридора (${fmt(tg)} ₽)${limT!=null?', на потолке лимит '+f1(limT)+'%':''}`;
+  else if(rmed!=null&&limT!=null&&rmed>limT+0.05)out.note=`медиана ДРР рынка ${f1(rmed)}% ограничена лимитом на потолке коридора — ${f1(limT)}%`;
   if(tP<n.P-0.5)out.parts.push(`цену −${fmt(n.P-tP)} ₽`);
   else if(tP>n.P+0.5)out.parts.push(`цену +${fmt(tP-n.P)} ₽`);
-  const limT=Math.max(0,(unitPct(C,tP,0)-NET_FLOOR)*C.b);   // лимит ДРР при целевой цене (для 5%)
-  tD=Math.min(ADJ_DRR_MIN,limT);
   if(n.D!=null&&n.D>tD+0.05)out.parts.push(`рекламу −${Math.round((1-tD/n.D)*100)}%`);            // ДРР выше цели — срезать
-  else if(tD>0&&(n.D==null||n.D<tD-0.05))out.parts.push(n.D>0.05?`рекламу +${Math.round((tD/n.D-1)*100)}%`:`рекламу до ${f1(ADJ_DRR_MIN)}%`);   // ниже 1,5% реклама не работает — поднять
-  out.tP=tP;out.tD=tD;out.limT=limT;
+  else if(tD>0&&(n.D==null||n.D<tD-0.05))out.parts.push(n.D>0.05?`рекламу +${Math.round((tD/n.D-1)*100)}%`:`рекламу до ${f1(tD)}%`);   // ниже цели — поднять
+  out.tP=tP;out.tD=tD;out.limT=tD!=null?Math.max(0,(unitPct(C,tP,0)-NET_FLOOR)*C.b):null;out.limTop=limT;out.rmed=rmed;out.tg=tg;out.drrList=MK?MK.drrList:null;
   out.margNew=tD!=null?unitPct(C,tP,tD):null;
   return out;
 }
@@ -3183,7 +3186,8 @@ function adjTip(r){
   const a=[];
   if(r.P!=null)a.push(`Цена заказов ${fmt(r.P)} ₽${r.thin?' (за 7 дней — в последнем дне один заказ)':' (день '+(r.day?ddmm(r.day):'—')+')'}`);
   if(r.be!=null)a.push(`лимит ДРР ${f1(r.be)}% при цене ${fmt(r.P)} ₽ — маржинальность ${NET_FLOOR}%`);
-  if(r.limT!=null)a.push(`при целевой цене ${fmt(r.tP)} ₽ лимит ДРР ${f1(r.limT)}%, целевой ДРР ${f1(ADJ_DRR_MIN)}%${r.D!=null?` (сейчас ${f1(r.D)}%)`:''}`);
+  if(r.limT!=null)a.push(`при целевой цене ${fmt(r.tP)} ₽ лимит ДРР ${f1(r.limT)}%, целевой ДРР ${f1(r.tD)}%${r.D!=null?` (сейчас ${f1(r.D)}%)`:''}`);
+  if(r.rmed!=null)a.push(`медиана ДРР рынка ${f1(r.rmed)}%${r.limTop!=null?` (лимит на потолке коридора ${f1(r.limTop)}%)`:''}${r.drrList&&r.drrList.length?'; ДРР участников: '+r.drrList.map(v=>f1(v)).join(' · '):''}`);
   if(r.p5!=null)a.push(`цена для ${NET_FLOOR}% при текущем ДРР — ${fmt(r.p5)} ₽`);
   if(r.our!=null&&r.med!=null)a.push(`у покупателя мы ${fmt(r.our)} ₽, медиана всех участников группы с эталоном ${fmt(r.med)} ₽ (${r.nCmp})${r.top?`, коридор ±${Math.round(SH_COMP_TOL*100)}% до ${fmt(r.top)} ₽`:''}`);
   if(r.lst&&r.lst.length)a.push('участники: '+r.lst.map(o=>`${o.seller} ${fmt(o.p)} ₽${o.role==='etalon'?' (эталон)':''}`).join(', '));
