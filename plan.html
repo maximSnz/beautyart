@@ -3115,7 +3115,7 @@ async function embedNoteDel(pid,id){if(!confirm('Удалить коммента
 // Маржинальность ниже порога NET_FLOOR — поднимаем цену до верхней границы коридора рынка (медиана конкурентов с эталоном
 // ± SH_COMP_TOL, там 5% выходит) и режем рекламу до лимита при новой цене; в коридор не войти, не опускаясь ниже 5% —
 // цену не двигаем, режем только рекламу. Маржинальность ≥ 5% — ничего не делать.
-const ADJ_THIN_Q=2, ADJ_DRR_MIN=1.5, ADJ_DRR_MAX=7;   // один заказ в последнем дне — цена и ДРР за 7 дней;
+const ADJ_DAYS=7, ADJ_DRR_MIN=1.5, ADJ_DRR_MAX=7;   // базис — последние 7 календарных дней;
 // ДРР: ниже ADJ_DRR_MIN реклама не работает, выше ADJ_DRR_MAX (корпоративный потолок) не поднимаем
 // Рынок для панели (решение владельца 11.12.2026): медиана цен **всех** участников группы, кроме нас, — и эталон,
 // и мелкие конкуренты (фильтр «≥ 5 000 показов и ≥ 30 шт» из столов 2–3 здесь НЕ применяется). Цена участника —
@@ -3142,20 +3142,17 @@ async function adjMarket(skus){
       src:snapDay?`снимок витрины ${ddmm(snapDay)}, наименьшая цена карточки у всех участников группы (эталон и мелкие включены)`:'средние цены отчёта рынка (снимков витрины нет)'});});
   return M;}
 function embedAdjToggle(){const n=document.getElementById('embedAdj');if(!n)return;const o=n.classList.toggle('open');document.getElementById('embedAdjHead').setAttribute('aria-expanded',o);}
-function adjNow(s){
-  let li=-1; for(let i=s.priceVals.length-1;i>=0;i--) if(s.priceVals[i]!=null){ li=i; break; }
-  const y=s.todayISO,day=li>=0?s.days[li]:null;
-  const qd=day?(s.byDaySales.get(day)||0):0, rvd=day?(s.byDayRev.get(day)||0):0;
-  let q7=0,rv7=0,ads7=0; for(let d=addDaysISO(y,-7);d<y;d=addDaysISO(d,1)){ q7+=s.byDaySales.get(d)||0; rv7+=s.byDayRev.get(d)||0; ads7+=s.adsByDay.get(d)||0; }
-  const thin=!(day&&qd>=ADJ_THIN_Q)&&q7>0, f=thin?addDaysISO(y,-7):day, t=thin?addDaysISO(y,-1):day;
-  const P=thin?rv7/q7:(li>=0?s.priceVals[li]:null);
-  const D=thin?(rv7>0?ads7/rv7*100:null):(day&&rvd>0?(s.adsByDay.get(day)||0)/rvd*100:null);
-  const dMar=li>=0?s.dayMar[li]:null, mar=(f&&t)?s.marOf(f,t):null;
-  return {thin,day,P,D,M:thin?(mar?mar.net:null):(dMar?dMar.net:null),Mest:thin?!!(mar&&mar.est):!!(dMar&&dMar.est)};
+function adjNow(s){   // базис панели — последние ADJ_DAYS календарных дней по последний день с заказами
+  const to=s.lastSale||addDaysISO(s.todayISO,-1), from=addDaysISO(to,-(ADJ_DAYS-1));
+  let q=0,rv=0,ads=0;
+  for(let d=from;d<=to;d=addDaysISO(d,1)){ q+=s.byDaySales.get(d)||0; rv+=s.byDayRev.get(d)||0; ads+=s.adsByDay.get(d)||0; }
+  const mar=s.marOf(from,to);
+  return {from,to,P:q>0?rv/q:null,D:rv>0?ads/rv*100:null,M:mar?mar.net:null,Mest:!!(mar&&mar.est)};
 }
 function adjCalc(s,MK){
-  const n=adjNow(s),C=s.cal,out={thin:n.thin,day:n.day,P:n.P,D:n.D,M:n.M,Mest:n.Mest,parts:[],note:'',tP:n.P,tD:n.D};
-  if(!C||!C.ok||n.P==null){out.note='модель не рассчитана — мало заказов и выкупов за 4 недели';return out;}
+  const n=adjNow(s),C=s.cal,out={from:n.from,to:n.to,P:n.P,D:n.D,M:n.M,Mest:n.Mest,parts:[],note:'',tP:n.P,tD:n.D};
+  if(n.P==null){out.note=`заказов за ${ADJ_DAYS} дней (${ddmm(n.from)}–${ddmm(n.to)}) нет`;return out;}
+  if(!C||!C.ok){out.note='модель не рассчитана — мало заказов и выкупов за 4 недели';return out;}
   const pre=unitPct(C,n.P,0),be=Math.max(0,(pre-NET_FLOOR)*C.b),p5=unitPriceFor(C,NET_FLOOR,n.D||0);
   out.be=be;out.p5=p5;out.pre=pre;
   const k=MK&&MK.our&&n.P?MK.our/n.P:null,med=MK?MK.med:null,top=med!=null?med*(1+SH_COMP_TOL):null;   // k — цена у покупателя ÷ цена продавца
@@ -3186,7 +3183,7 @@ function adjCalc(s,MK){
 }
 function adjTip(r){
   const a=[];
-  if(r.P!=null)a.push(`Цена заказов ${fmt(r.P)} ₽${r.thin?' (за 7 дней — в последнем дне один заказ)':' (день '+(r.day?ddmm(r.day):'—')+')'}`);
+  if(r.P!=null)a.push(`Цена заказов ${fmt(r.P)} ₽ за ${ADJ_DAYS} дней (${ddmm(r.from)}–${ddmm(r.to)})`);
   if(r.be!=null)a.push(`лимит ДРР ${f1(r.be)}% при цене ${fmt(r.P)} ₽ — маржинальность ${NET_FLOOR}%`);
   if(r.limT!=null)a.push(`при целевой цене ${fmt(r.tP)} ₽ лимит ДРР ${f1(r.limT)}%, целевой ДРР ${f1(r.tD)}%${r.D!=null?` (сейчас ${f1(r.D)}%)`:''}`);
   if(r.rmed!=null)a.push(`медиана ДРР рынка ${f1(r.rmed)}%${r.limTop!=null?` (лимит на потолке коридора ${f1(r.limTop)}%)`:''}${r.drrList&&r.drrList.length?'; ДРР участников: '+r.drrList.map(v=>f1(v)).join(' · '):''}`);
@@ -3209,13 +3206,13 @@ async function embedAdj(pid){
     const MK=skus.length?await adjMarket(skus).catch(()=>new Map()):new Map();
     const lab=s=>{const o=String(s.offer||'');return isG&&o.indexOf(String(D.label))===0?o.slice(String(D.label).length).replace(/^-/,''):o;};
     const rows=items.map(s=>adjCalc(s,MK.get(skuOf(s))||null));
-    const todo=rows.filter(r=>r.parts.length).length, thin=rows.some(r=>r.thin);
+    const todo=rows.filter(r=>r.parts.length).length;
     let h=`<table><colgroup>${isG?'<col style="width:9%">':''}<col style="width:${isG?'12%':'16%'}"><col style="width:16%"><col style="width:15%"><col style="width:16%"><col></colgroup>`
       +`<thead><tr>${isG?'<th>Размер</th>':''}<th>Базис</th><th>Цена, ₽</th><th>ДРР, %</th><th>Марж., %</th><th>Действие</th></tr></thead><tbody>`;
     rows.forEach((r,i)=>{const tip=adjTip(r);
       h+=`<tr class="${r.parts.length?'adjdo':''}"${tip?` title="${esc(tip)}"`:''}>`
         +(isG?`<td>${esc(lab(items[i]))}</td>`:'')
-        +`<td title="${r.thin?'среднее за 7 дней (в последнем дне один заказ)':'день '+(r.day?ddmm(r.day):'—')}">${r.thin?'7 дн':(r.day?ddmm(r.day):'—')}</td>`
+        +`<td title="${ADJ_DAYS} дней: ${ddmm(r.from)}–${ddmm(r.to)}">${ADJ_DAYS} дн</td>`
         +`<td>${r.P==null?'—':fmt(r.P)}${r.P==null||Math.abs(r.tP-r.P)<0.5?'':` → <b>${fmt(r.tP)}</b>`}</td>`
         +`<td>${r.D==null?'—':f1(r.D)}${r.D==null||Math.abs(r.tD-r.D)<0.05?'':` → <b>${f1(r.tD)}</b>`}</td>`
         +`<td class="adjmar">${r.M==null?'—':(r.Mest?'≈':'')+f1(r.M)}${r.margNew==null||r.M==null||Math.abs(r.margNew-r.M)<0.05?'':` → <b>${f1(r.margNew)}</b>`}</td>`
