@@ -3158,11 +3158,13 @@ function adjCalc(s,MK){
   const k=MK&&MK.our&&n.P?MK.our/n.P:null,top=MK&&MK.med?MK.med*(1+SH_COMP_TOL):null;   // k — цена у покупателя ÷ цена продавца
   out.k=k;out.top=top;out.med=MK?MK.med:null;out.nCmp=MK?MK.n:0;out.src=MK?MK.src:null;out.our=MK?MK.our:null;out.lst=MK?MK.list:null;
   let tP=n.P,tD=n.D;
-  if(n.M!=null&&n.M<NET_FLOOR-0.05){                       // ниже порога: цена — на верхнюю границу коридора рынка
-    const tg=k&&top?top/k:null;
-    if(tg!=null&&tg>n.P&&unitPct(C,tg,0)>=NET_FLOOR-0.05)tP=tg;
+  if(n.M!=null&&n.M<NET_FLOOR-0.05){                       // ниже порога: цена — минимально нужная для 5%, но не выше коридора рынка
+    const tg=k&&top?top/k:null,p5w=p5;                     // tg — верхняя граница коридора в наших ценах, p5 — цена для 5% при текущем ДРР
+    const want=p5w!=null&&tg!=null?Math.min(p5w,tg):(p5w!=null?p5w:tg);
+    if(want!=null&&want>n.P&&unitPct(C,want,0)>=NET_FLOOR-0.05)tP=want;
+    else if(want!=null&&want>n.P)out.note=`подъём до ${fmt(want)} ₽ не даёт ${NET_FLOOR}% даже без рекламы`;
     else if(tg!=null&&tg<=n.P)out.note=`мы дороже коридора рынка (${fmt(tg)} ₽) — цену не двигаем, маржинальность держим рекламой`;
-    else if(tg!=null)out.note=`в коридор рынка (${fmt(tg)} ₽) не войти: там ${NET_FLOOR}% недостижимо даже без рекламы`;
+    else out.note=`цена для ${NET_FLOOR}% не выходит ни при какой цене — реклама больше, чем остаётся с продажи`;
     if(n.D!=null){const lim=Math.max(0,(unitPct(C,tP,0)-NET_FLOOR)*C.b);if(lim<n.D-0.05)tD=lim;}
   }else if(n.D!=null&&be<n.D-0.05)tD=be;                   // маржинальность в порядке — следим только за лимитом ДРР
   if(Math.abs(tP-n.P)>=0.5)out.parts.push(`цену ${tP>n.P?'+':'−'}${fmt(Math.abs(tP-n.P))} ₽`);
@@ -3203,7 +3205,7 @@ async function embedAdj(pid){
         +`<td>${r.P==null?'—':fmt(r.P)}${r.P==null||Math.abs(r.tP-r.P)<0.5?'':` → <b>${fmt(r.tP)}</b>`}</td>`
         +`<td>${r.D==null?'—':f1(r.D)}${r.D==null||Math.abs(r.tD-r.D)<0.05?'':` → <b>${f1(r.tD)}</b>`}</td>`
         +`<td class="adjmar">${r.M==null?'—':(r.Mest?'≈':'')+f1(r.M)}${r.margNew==null||r.M==null||Math.abs(r.margNew-r.M)<0.05?'':` → <b>${f1(r.margNew)}</b>`}</td>`
-        +`<td class="adjact">${r.parts.length?r.parts.join(', '):'ничего не делать'}</td></tr>`;});
+        +`<td class="adjact">${r.parts.length?r.parts.join(', '):(r.note?esc(r.note):'ничего не делать')}</td></tr>`;});
     box.innerHTML=h+'</tbody></table>';
     if(wrap&&head){wrap.classList.toggle('adjhot',todo>0);wrap.style.setProperty('--ah',(head.offsetHeight+2)+'px');}
     const t=document.getElementById('embedAdjTitle');
