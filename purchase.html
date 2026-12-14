@@ -540,6 +540,8 @@ async function loadWeek(){
   MONTH_REQ={}; mr.forEach(l=>{ MONTH_REQ[l.product_id]=(MONTH_REQ[l.product_id]||0)+(l.requested_boxes||0); });
   MONTH_W={}; MWEEKS=[...mWeeks].sort(); mr.forEach(l=>{ const o=MONTH_W[l.product_id]=MONTH_W[l.product_id]||{}; o[l.week]=(o[l.week]||0)+(l.requested_boxes||0); });
   await loadSales(month);
+  // «План продаж»: отсечка — конец выбранной недели, но не позже вчера (14.12.2026) — прошедшие недели сравнимы с фактом
+  if(ISO){ const y=addD(localISO(new Date()),-1), we=addD(WEEK,6); let e=we<y?we:y; if(e>ISO.to)e=ISO.to; ISO.end=e>=ISO.from?e:null; }
   OPEN=null; build(); render();
 }
 
@@ -756,7 +758,7 @@ function renderT1(){
   const dash='<span class="mute">—</span>';
   const showAg=true, NC=8, ym=monthOfWeek(WEEK), mlbl=ym.slice(5)+'.'+ym.slice(0,4);
   let h=`<colgroup><col style="width:26%"><col span="${NC-1}"></colgroup><thead><tr><th rowspan="2" class="sub">Товар</th><th colspan="2" class="mhead sep">Ozon сейчас</th><th class="mhead sep">Заявка</th><th colspan="2" class="mhead sep" title="Выполнение к сегодня, ${mlbl}">Выполнение к сегодня</th><th rowspan="2" class="sub sep n">Согласо&shy;вано, кор.</th><th rowspan="2" class="sub sep n">Распре&shy;делено, кор.</th></tr>
-    <tr><th class="sub sep n">Спрос, шт/дн</th><th class="sub n">Остаток + в пути, шт</th><th class="sub sep n">Заявлено, кор.</th><th class="sub sep n" title="Закупка: заказано за месяц с этой неделей ÷ потребность месяца × (номер недели ÷ недель в месяце)">Потреб&shy;ность, %</th><th class="sub n" title="Продажи: заказы товара с 1-го числа по вчера ÷ план месяца × (прошедшие эфф. дни ÷ эфф. дни месяца; выходной × 0,7)">План продаж, %</th></tr></thead><tbody>`;
+    <tr><th class="sub sep n">Спрос, шт/дн</th><th class="sub n">Остаток + в пути, шт</th><th class="sub sep n">Заявлено, кор.</th><th class="sub sep n" title="Закупка: заказано за месяц с этой неделей ÷ потребность месяца × (номер недели ÷ недель в месяце)">Потреб&shy;ность, %</th><th class="sub n" title="Продажи: заказы товара с начала ISO-месяца по конец выбранной недели (не позже вчера) ÷ план месяца × (прошедшие эфф. дни ÷ эфф. дни месяца; выходной × 0,7)">План продаж, %</th></tr></thead><tbody>`;
   if(!v.length) h+=`<tr><td colspan="${NC}" class="mute">Нет товаров</td></tr>`;
   const G=groupsOf(v,reqOf); K1=G.map(g=>g[0]);
   G.forEach(([sup,g],gi)=>{
