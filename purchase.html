@@ -128,6 +128,7 @@
  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0 14px}
  .card{background:#f8f9fb;border:2px solid rgba(84,66,115,.1);border-radius:12px;padding:10px 12px}
  .card .l{color:#94a3b8;font-size:.82em}
+ .card .dim{opacity:.5}
  .card .v{font-size:1.5em;color:#1C0D2E}
  /* карточка с подсказкой — как стадии заявки при наведении (19.11.2026) */
  .card[data-ct]{cursor:default;transition:transform .2s,box-shadow .2s,border-color .2s}
@@ -453,7 +454,7 @@ const MODE=()=>MODE_FORCE||(WEEKS[WEEK]?(WEEKS[WEEK].demand_mode||MODE_NEW):MODE
 let WEEK=addD(keyOfMonday(new Date()),7),F='all',OPEN=null,OPEN1=new Set(),OPEN2=new Set(),OPEN3=new Set(),K1=[],K2=[],K3=[],NEED_ST=null;
 // дальше следующей недели не заглядываем: черновики создаются только на текущую и следующую недели (решение владельца 14.12.2026)
 const MAXW=addD(keyOfMonday(new Date()),7);
-let WLT={},LT_SRC='',LINES=new Map(),PREV=new Map(),SUP={},NEEDS={},MONTH_REQ={},MONTH_W={},MWEEKS=[],MODEL=[],DEBT={},FACT_OK=true;
+let WLT={},LT_SRC='',LINES=new Map(),PREV=new Map(),SUP={},NEEDS={},NORD={},MONTH_REQ={},MONTH_W={},MWEEKS=[],MODEL=[],DEBT={},FACT_OK=true;
 // корректировка потребности месяца (09.12.2026): NEED_CTX / NEED_SET — контекст и настройки потребности (need_calc.js, черновик),
 // CORR — позиции для формы «артикул · было · стало · разница» (см. correctionModel)
 let NEED_CTX=null,NEED_SET=null,CORR=[];
@@ -530,13 +531,13 @@ async function loadWeek(){
   // потребность месяца: в черновике (или не создана) — расчёт need_calc.js, как на экране need.html; после отправки — сохранённая
   const mdb={}; nm.forEach(m=>mdb[m.month]=m); NEED_ST=mdb[month]?.status||null;
   const ndb={}; nd.forEach(n=>ndb[n.product_id]=n);
-  NEEDS={}; NEED_CTX=null; NEED_SET=null;
+  NEEDS={}; NORD={}; NEED_CTX=null; NEED_SET=null;
   if(!NEED_ST||NEED_ST==='draft'){
     // новая формула (20.11.2026): needFetch загружает всё сам — план ISO-месяца, сроки и настройки потребности месяца
     const nf=await needFetch(SUPABASE_URL,HD,month);
     NEED_CTX=nf.ctx; NEED_SET=nf.set;
-    nf.model.forEach(p=>{ if(!p.nobox) NEEDS[p.product_id]=p.ag??p.need; });
-  }else nd.forEach(n=>NEEDS[n.product_id]=n.agreed_boxes??n.need_boxes);
+    nf.model.forEach(p=>{ if(!p.nobox){ NEEDS[p.product_id]=p.ag??p.need; NORD[p.product_id]=p.need; } });
+  }else nd.forEach(n=>{ NEEDS[n.product_id]=n.agreed_boxes??n.need_boxes; NORD[n.product_id]=n.need_boxes??0; });
   MONTH_REQ={}; mr.forEach(l=>{ MONTH_REQ[l.product_id]=(MONTH_REQ[l.product_id]||0)+(l.requested_boxes||0); });
   MONTH_W={}; MWEEKS=[...mWeeks].sort(); mr.forEach(l=>{ const o=MONTH_W[l.product_id]=MONTH_W[l.product_id]||{}; o[l.week]=(o[l.week]||0)+(l.requested_boxes||0); });
   await loadSales(month);
@@ -637,7 +638,7 @@ function renderCards(){
   const v=vis(true), // «Только отклонения» — только для обработки таблицы, на итоги не влияет
     q=S(v,reqOf), b=S(v,buyOf), ag=S(v,p=>p.ag), has=v.some(p=>p.ag!=null);
   CTIPS=[]; ptipOn(document.getElementById('cards'),'.card[data-ct]',el=>CTIPS[+el.dataset.ct]);
-  document.getElementById('cards').innerHTML=[['Заявлено, кор.',nf.format(q)],['Согласовано, кор.',has?nf.format(ag):'—',has&&b?Math.round(ag/b*100)+'% к закупке ('+nf.format(b)+' кор.)':'вносит закупщик в сводной заявке'],...(()=>{const x=pctSum(v);return [['Потребность месяца',x.nN>0?needDisp(x.nF,x.nN):'—',x.nN>0?'заказано '+nf.format(x.nF)+' из '+nf.format(x.nN)+' кор.':'',x.nN>0?(()=>{const hn=v.filter(hasNeed);return needTip(x.nN,x.nF,w=>S(hn,p=>MONTH_W[p.product_id]?.[w]||0),S(hn,p=>reqOf(p)));})():null],['План продаж месяца',x.pN>0&&ISO?.end?planDisp(x.pF,x.pT,x.pN):'—',x.pN>0?'заказы '+nf.format(x.pF)+' из '+nf.format(Math.round(x.pN))+' шт':'',x.pN>0&&ISO?.end?planTip(v.filter(hasPlan)):null]];})()]
+  document.getElementById('cards').innerHTML=[['Заявлено, кор.',nf.format(q)],['Согласовано, кор.',has?nf.format(ag):'—',has&&b?Math.round(ag/b*100)+'% к закупке ('+nf.format(b)+' кор.)':'вносит закупщик в сводной заявке'],...(()=>{const x=pctSum(v);const p1=x.nN>0?Math.round(x.nF/x.nN*100):null,p2=x.nO>0?Math.round(x.nF/x.nO*100):null;const nv=x.nN>0?needDisp(x.nF,x.nN)+(p2!=null&&Math.abs(p1-p2)>20?' <span class="dim">/ '+needDisp(x.nF,x.nO)+'</span>':''):'—';return [['Потребность месяца',nv,x.nN>0?'заказано '+nf.format(x.nF)+' из '+nf.format(x.nN)+' кор.':'',x.nN>0?(()=>{const hn=v.filter(hasNeed);return needTip(x.nN,x.nF,w=>S(hn,p=>MONTH_W[p.product_id]?.[w]||0),S(hn,p=>reqOf(p)));})():null],['План продаж месяца',x.pN>0&&ISO?.end?planDisp(x.pF,x.pT,x.pN):'—',x.pN>0?'заказы '+nf.format(x.pF)+' из '+nf.format(Math.round(x.pN))+' шт':'',x.pN>0&&ISO?.end?planTip(v.filter(hasPlan)):null]];})()]
     .map(([l,x,sub,ct])=>`<div class="card"${ct?` data-ct="${CTIPS.push(ct)-1}"`:''}><div class="l">${l}</div><div class="v">${x}</div>${sub?`<div class="l">${sub}</div>`:''}</div>`).join('');
 }
 // окно «Настройки расчёта» (17.11.2026, решение владельца): 1) вариант спроса — карточки с расчётом недели по каждому варианту;
@@ -877,7 +878,7 @@ function needCells(p){
   return a+b;
 }
 // итог группы / всех товаров: Σ факт ÷ Σ цели к сегодня (только товары с потребностью / с планом)
-function pctSum(v){const hn=v.filter(hasNeed), hp=v.filter(hasPlan);return {nF:S(hn,mNowOf),nT:S(hn,needTo),nN:S(hn,mNeedOf),pF:S(hp,factS),pT:S(hp,planTo),pN:S(hp,planM)};}
+function pctSum(v){const hn=v.filter(hasNeed), hp=v.filter(hasPlan);return {nF:S(hn,mNowOf),nT:S(hn,needTo),nN:S(hn,mNeedOf),nO:S(hn,p=>NORD[p.product_id]||0),pF:S(hp,factS),pT:S(hp,planTo),pN:S(hp,planM)};}
 function grpPct(g){const x=pctSum(g);return (x.nN>0?` · потребность ${needDisp(x.nF,x.nN)}`:'')+(x.pN>0&&ISO?.end?` · план продаж ${planDisp(x.pF,x.pT,x.pN)}`:'');}
 
 // ===== Корректировка потребности месяца (09.12.2026, решения владельца; ИП) =====
