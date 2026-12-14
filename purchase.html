@@ -640,7 +640,7 @@ function renderCards(){
   const v=vis(true), // «Только отклонения» — только для обработки таблицы, на итоги не влияет
     q=S(v,reqOf), b=S(v,buyOf), ag=S(v,p=>p.ag), has=v.some(p=>p.ag!=null);
   CTIPS=[]; ptipOn(document.getElementById('cards'),'.card[data-ct]',el=>CTIPS[+el.dataset.ct]);
-  document.getElementById('cards').innerHTML=[['Заявлено, кор.',nf.format(q)],['Согласовано, кор.',has?nf.format(ag):'—',has&&b?Math.round(ag/b*100)+'% к закупке ('+nf.format(b)+' кор.)':'вносит закупщик в сводной заявке'],...(()=>{const x=pctSum(v);const p1=x.nN>0?Math.round(x.nF/x.nN*100):null,p2=x.nO>0?Math.round(x.nF/x.nO*100):null;const nv=x.nN>0?needDisp(x.nF,x.nN)+(p2!=null&&Math.abs(p1-p2)>20?' <span class="dim">/ '+needDisp(x.nF,x.nO)+'</span>':''):'—';return [['Потребность месяца',nv,x.nN>0?'заказано '+nf.format(x.nF)+' из '+nf.format(x.nN)+' кор.':'',x.nN>0?(()=>{const hn=v.filter(hasNeed);return needTip(x.nN,x.nF,w=>S(hn,p=>MONTH_W[p.product_id]?.[w]||0),S(hn,p=>reqOf(p)));})():null],['План продаж месяца',x.pN>0&&ISO?.end?planHtml(x.pF,x.pT,x.pN):'—',x.pN>0?'заказы '+nf.format(x.pF)+' из '+nf.format(Math.round(x.pN))+' шт':'',x.pN>0&&ISO?.end?planTip(v.filter(hasPlan)):null]];})()]
+  document.getElementById('cards').innerHTML=[['Заявлено, кор.',nf.format(q)],['Согласовано, кор.',has?nf.format(ag):'—',has&&b?Math.round(ag/b*100)+'% к закупке ('+nf.format(b)+' кор.)':'вносит закупщик в сводной заявке'],...(()=>{const x=pctSum(v);const p1=x.nN>0?Math.round(x.nF/x.nN*100):null,p2=x.nO>0?Math.round(x.nF/x.nO*100):null;const nv=x.nN>0?needDisp(x.nF,x.nN)+(p2!=null&&Math.abs(p1-p2)>20?' <span class="dim">/ '+needDisp(x.nF,x.nO)+'</span>':''):'—';return [['Потребность месяца',nv,x.nN>0?'заказано '+nf.format(x.nF)+' из '+nf.format(x.nN)+' кор.':'',x.nN>0?(()=>{const hn=v.filter(hasNeed);return needTip(x.nN,x.nF,w=>S(hn,p=>MONTH_W[p.product_id]?.[w]||0),S(hn,p=>reqOf(p)));})():null],['План продаж месяца',x.pN>0&&ISO?.end?planHtml(x.pF,x.pT,x.pN):'—',x.pN>0?'заказы '+nf.format(Math.round(x.pF))+' из '+nf.format(Math.round(x.pN))+' шт':'',x.pN>0&&ISO?.end?planTip(v.filter(hasPlan)):null]];})()]
     .map(([l,x,sub,ct])=>`<div class="card"${ct?` data-ct="${CTIPS.push(ct)-1}"`:''}><div class="l">${l}</div><div class="v">${x}</div>${sub?`<div class="l">${sub}</div>`:''}</div>`).join('');
 }
 // окно «Настройки расчёта» (17.11.2026, решение владельца): 1) вариант спроса — карточки с расчётом недели по каждому варианту;
@@ -817,8 +817,8 @@ const planHtml=(f,e,t)=>ISO?.d>0?`<span class="dim">≈${planDisp(f,e,t)}</span>
 // подсказка: план ISO-месяца, заказы по неделям (факт из плана недели), выполнение, эталон, отклонение — ячейка товара и карточка
 function planTip(ps){ const P=(a,b)=>ps.reduce((s,p)=>s+pSum(PID(p),a,b),0), F=(a,b)=>ps.reduce((s,p)=>s+fSum(PID(p),a,b),0);
   const t=P(ISO.from,ISO.to), e=P(ISO.from,ISO.end), f=ps.reduce((s,p)=>s+factS(p),0), a=Math.round(f/t*100), b=Math.round(e/t*100);
-  return {h:'Выполнение плана продаж к '+ddmm(ISO.end)+(ISO.d>0?' (прогноз)':''),rows:[[`План месяца (${ddmm(ISO.from)}–${ddmm(ISO.to)})`,nf.format(Math.round(t))+' шт'],['Заказы с '+ddmm(ISO.from),nf.format(f)+' шт'],
-    ...ISO.weeks.map(w=>{const we=addD(w,6); return ['  '+wkLbl(w),(w<=ISO.end?nf.format(F(w,we<ISO.end?we:ISO.end))+' из ':'план ')+nf.format(Math.round(P(w,we)))+' шт'];}),null,
+  return {h:'Выполнение плана продаж к '+ddmm(ISO.end)+(ISO.d>0?' (прогноз)':''),rows:[[`План месяца (${ddmm(ISO.from)}–${ddmm(ISO.to)})`,nf.format(Math.round(t))+' шт'],['Заказы с '+ddmm(ISO.from),nf.format(Math.round(f))+' шт'],
+    ...ISO.weeks.map(w=>{const we=addD(w,6); return ['  '+wkLbl(w),(w<=ISO.end?nf.format(Math.round(F(w,we<ISO.end?we:ISO.end)))+' из ':'план ')+nf.format(Math.round(P(w,we)))+' шт'];}),null,
     ['Выполнение месяца',a+'%','',1],['Эталон к '+ddmm(ISO.end),b+'%'],['Отклонение от эталона',dSgn(a-b)+'%',tipCls(f,e)],['Отклонение от эталона, шт',sgn(f-e)+' шт',tipCls(f,e)]]}; }
 async function loadSales(month){
   if(SALES_M===month) return;
@@ -880,7 +880,7 @@ function needCells(p){
     a=`<td class="n sep ${pctCls(now,to)}"${tip(needTip(need,now,w=>MONTH_W[p.product_id]?.[w]||0,reqOf(p)))}>${needDisp(now,need)}</td>`;
   }
   const t=planM(p), f=factS(p), e=planTo(p);
-  const b=!(t>0)?`<td class="n mute"${tip({h:'План продаж',rows:[['Заказы с '+ddmm(ISO?.from||WEEK),nf.format(f)+' шт']],m:'Плана продаж нет'})}>—</td>`
+  const b=!(t>0)?`<td class="n mute"${tip({h:'План продаж',rows:[['Заказы с '+ddmm(ISO?.from||WEEK),nf.format(Math.round(f))+' шт']],m:'Плана продаж нет'})}>—</td>`
     :!ISO.end?`<td class="n mute"${tip({h:'План продаж',rows:[['План месяца',nf.format(Math.round(t))+' шт']],m:'Месяц ещё не начался'})}>—</td>`
     :`<td class="n ${pctCls(f,e)}"${tip(planTip([p]))}>${planHtml(f,e,t)}</td>`;
   return a+b;
