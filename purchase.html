@@ -458,8 +458,8 @@ let WEEK=addD(keyOfMonday(new Date()),7),F='all',OPEN=null,OPEN1=new Set(),OPEN2
 // дальше следующей недели не заглядываем: черновики создаются только на текущую и следующую недели (решение владельца 14.12.2026)
 const MAXW=addD(keyOfMonday(new Date()),7);
 let WLT={},LT_SRC='',LINES=new Map(),PREV=new Map(),SUP={},NEEDS={},NORD={},MONTH_REQ={},MONTH_W={},MWEEKS=[],MODEL=[],DEBT={},FACT_OK=true;
-// корректировка потребности месяца (09.12.2026): NEED_CTX / NEED_SET — контекст и настройки потребности (need_calc.js, черновик),
-// CORR — позиции для формы «артикул · было · стало · разница» (см. correctionModel)
+// корректировка потребности месяца (09.12.2026; 14.12.2026 — работает и на закрытом месяце): NEED_CTX / NEED_SET — контекст и настройки
+// потребности (need_calc.js), CORR — позиции для формы «артикул · было · стало · разница» (см. correctionModel)
 let NEED_CTX=null,NEED_SET=null,CORR=[];
 
 async function go(){
@@ -536,12 +536,15 @@ async function loadWeek(){
   const mdb={}; nm.forEach(m=>mdb[m.month]=m); NEED_ST=mdb[month]?.status||null;
   const ndb={}; nd.forEach(n=>ndb[n.product_id]=n);
   NEEDS={}; NORD={}; NEED_CTX=null; NEED_SET=null;
-  if(!NEED_ST||NEED_ST==='draft'){
+  // контекст потребности грузим и на закрытом месяце (14.12.2026): он нужен «Корректировке потребности месяца»,
+  // чтобы на неделях зафиксированного месяца было видно, как текущий темп влияет на потребность
+  {
     // новая формула (20.11.2026): needFetch загружает всё сам — план ISO-месяца, сроки и настройки потребности месяца
     const nf=await needFetch(SUPABASE_URL,HD,month);
     NEED_CTX=nf.ctx; NEED_SET=nf.set;
-    nf.model.forEach(p=>{ if(!p.nobox){ NEEDS[p.product_id]=p.ag??p.need; NORD[p.product_id]=p.need; } });
-  }else nd.forEach(n=>{ NEEDS[n.product_id]=n.agreed_boxes??n.need_boxes; NORD[n.product_id]=n.need_boxes??0; });
+    if(!NEED_ST||NEED_ST==='draft') nf.model.forEach(p=>{ if(!p.nobox){ NEEDS[p.product_id]=p.ag??p.need; NORD[p.product_id]=p.need; } });
+  }
+  if(NEED_ST&&NEED_ST!=='draft') nd.forEach(n=>{ NEEDS[n.product_id]=n.agreed_boxes??n.need_boxes; NORD[n.product_id]=n.need_boxes??0; });
   MONTH_REQ={}; mr.forEach(l=>{ MONTH_REQ[l.product_id]=(MONTH_REQ[l.product_id]||0)+(l.requested_boxes||0); });
   MONTH_W={}; MWEEKS=[...mWeeks].sort(); mr.forEach(l=>{ const o=MONTH_W[l.product_id]=MONTH_W[l.product_id]||{}; o[l.week]=(o[l.week]||0)+(l.requested_boxes||0); });
   await loadSales(month);
@@ -694,12 +697,12 @@ function renderLT(){
       +`</table>${items.length>LT_PER?pagerHtml(BT_PAGE,pages,items.length,'btPage'):''}</div>`;
   }
   h+=`</div>`;
-  // Корректировка потребности месяца (09.12.2026, решение владельца): только в черновике; в базу не пишем — показ и Excel
+  // Корректировка потребности месяца (09.12.2026, решение владельца; 14.12.2026 — считается и на закрытом месяце): в базу не пишем — показ и Excel
   if(live){
     CORR=correctionModel();
     h+=`<div class="ssec"><h4>Корректировка потребности месяца</h4>`
       +(CORR.length
-        ? `<div class="hint">Факт последней закрытой недели отклоняется от плана больше 10%, и пересчитанная потребность — от актуальной. «Стало»: прошедшие дни — по фактическим продажам, будущие — по среднесуточным последней недели.</div><button class="btn2" onclick="openCorr()">📋 Сформировать форму корректировки (${CORR.length})</button>`
+        ? `<div class="hint">Факт последней закрытой недели отклоняется от плана больше 10%, и пересчитанная потребность — от актуальной. «Стало»: прошедшие дни — по фактическим продажам, будущие — по среднесуточным последней недели.${NEED_ST&&NEED_ST!=='draft'?` Потребность месяца зафиксирована («Согласована») — сравниваем с ней, в базу не пишем.`:''}</div><button class="btn2" onclick="openCorr()">📋 Сформировать форму корректировки (${CORR.length})</button>`
         : `<div class="hint">Нет позиций: отклонение факта от плана и от актуальной потребности — в пределах 10%.</div>`)
       +`</div>`;
   } else CORR=[];
@@ -901,6 +904,8 @@ function grpPct(g){const x=pctSum(g);return (x.nN>0?` · потребность 
 // актуальной потребности («было», purchase_needs) > 10% (товары без плана не попадают; «было» = 0 и «стало» > 0 — попадают).
 // «Стало» — пересчёт потребности (need_calc.js, needBuild с гибридным спросом): прошедшие дни по фактическим продажам,
 // будущие — по среднесуточным факта последней недели. В базу не пишем — только показ и Excel.
+// 14.12.2026: считается и на закрытом месяце потребности — тогда «было» это согласованная потребность (purchase_needs),
+// и видно, как текущий темп расходится с ней (раньше на закрытом месяце таблица не строилась вовсе).
 const lwPlanDay=p=>{const w=BEST_W[4];let s=0;for(let i=0;i<7;i++) s+=pDay(p.product_id,addD(w,i));return s/7;};
 const lwFactDay=p=>((BEST[p.product_id]?.all?.[BEST_W[4]])||0)/7;
 const lwDev=p=>{const pl=lwPlanDay(p);return pl>0?Math.abs(lwFactDay(p)-pl)/pl:null;};
