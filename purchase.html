@@ -193,6 +193,9 @@
  table.corr td{padding:6px 10px;border-bottom:1px dashed rgba(84,66,115,.12);text-align:center}
  table.corr tr:hover td{background:#fdf2f7}
  table.corr td.bad{color:#E33D78}table.corr td.ok{color:#4ade80}
+ table.corr tr.grp td{background:rgba(120,166,199,.08);font-weight:600}
+ table.corr tr.grp:hover td{background:rgba(120,166,199,.14)}
+ table.corr td.ind{padding-left:28px}
  .corract{display:flex;justify-content:flex-end;margin-top:14px}
  .ssec{margin:6px 0 18px}.ssec h4{margin:0 0 8px;font-weight:normal;font-size:1.08em;color:#544273}.ssec .hint{font-size:.85em;color:#94a3b8;margin:-4px 0 10px}
  .modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
@@ -921,18 +924,36 @@ function correctionModel(){
     const was=NEEDS[mp.product_id]; if(was==null) return false;             // нет актуальной потребности — сравнивать не с чем
     const became=mp.calc||0, d2=was>0?Math.abs(became-was)/was:(became>0?Infinity:0);
     return d2>0.10;                                                         // отклонение от актуальной потребности > 10%
-  }).map(mp=>{const was=NEEDS[mp.product_id], became=mp.calc||0; return {offer_id:mp.offer_id,name:mp.name,was,became,diff:became-was,dev:lwDev(mp)};})
+  }).map(mp=>{const was=NEEDS[mp.product_id], became=mp.calc||0, pr=PROD.find(x=>x.product_id===mp.product_id); return {offer_id:mp.offer_id,name:mp.name,grp:pr?pr.grp:'',was,became,diff:became-was,dev:lwDev(mp)};})
     .sort((a,b)=>b.diff-a.diff||b.dev-a.dev||a.offer_id.localeCompare(b.offer_id));
   return CORR;
 }
 function closeCorr(){ document.getElementById('corrModal').classList.remove('on'); document.getElementById('setModal').classList.add('on'); }
-function openCorr(){
+// вид формы (14.12.2026): «Группа» — дерево группа → товары с подытогами, как в «Сводном отчёте»; «Товар» — плоский список
+let CORR_GRP=(()=>{try{return (localStorage.getItem('ba_corr_view')||'grp')!=='prod'}catch(e){return true}})();
+function corrToggle(v){ CORR_GRP=v==='grp'; try{localStorage.setItem('ba_corr_view',v)}catch(e){} renderCorr(); }
+function corrRow(c,ind){
+  const cls=c.diff>0?'bad':c.diff<0?'ok':'';
+  return `<tr><td${ind?' class="ind"':''}>${esc(c.offer_id)}</td><td class="n">${nf.format(c.was)}</td><td class="n">${nf.format(c.became)}</td><td class="n ${cls}">${(c.diff>0?'+':'')+nf.format(c.diff)}</td></tr>`;
+}
+function renderCorr(){
   const body=document.getElementById('corrBody');
-  body.innerHTML=!CORR.length?'<div class="mute">Нет позиций для корректировки.</div>'
-    :`<table class="corr"><colgroup><col style="width:40%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup>`
-     +`<thead><tr><th>Артикул</th><th class="n">Было, кор.</th><th class="n">Стало, кор.</th><th class="n">Разница, кор.</th></tr></thead><tbody>`
-     +CORR.map(c=>`<tr><td>${esc(c.offer_id)}</td><td class="n">${nf.format(c.was)}</td><td class="n">${nf.format(c.became)}</td><td class="n ${c.diff>0?'bad':c.diff<0?'ok':''}">${(c.diff>0?'+':'')+nf.format(c.diff)}</td></tr>`).join('')
-     +`</tbody></table>`;
+  if(!CORR.length){ body.innerHTML='<div class="mute">Нет позиций для корректировки.</div>'; return; }
+  const tog=`<div class="bmode"><button class="btn2 ${CORR_GRP?'on':''}" onclick="corrToggle('grp')">Группа</button><button class="btn2 ${CORR_GRP?'':'on'}" onclick="corrToggle('prod')">Товар</button></div>`;
+  let rows;
+  if(CORR_GRP){
+    const by={}; CORR.forEach(c=>{ const g=c.grp||'Без группы'; (by[g]=by[g]||[]).push(c); });
+    rows=Object.keys(by).sort((a,b)=>S(by[b],c=>Math.abs(c.diff))-S(by[a],c=>Math.abs(c.diff))||a.localeCompare(b,'ru')).map(g=>{
+      const it=by[g], w=S(it,c=>c.was), b=S(it,c=>c.became), d=b-w, cls=d>0?'bad':d<0?'ok':'';
+      return `<tr class="grp"><td>${esc(g)} <span class="mute">· ${it.length} тов.</span></td><td class="n">${nf.format(w)}</td><td class="n">${nf.format(b)}</td><td class="n ${cls}">${(d>0?'+':'')+nf.format(d)}</td></tr>`
+        +it.slice().sort((x,y)=>y.diff-x.diff||x.offer_id.localeCompare(y.offer_id)).map(c=>corrRow(c,1)).join('');
+    }).join('');
+  }else rows=CORR.map(c=>corrRow(c,0)).join('');
+  body.innerHTML=tog+`<table class="corr"><colgroup><col style="width:40%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup>`
+    +`<thead><tr><th>${CORR_GRP?'Группа / артикул':'Артикул'}</th><th class="n">Было, кор.</th><th class="n">Стало, кор.</th><th class="n">Разница, кор.</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function openCorr(){
+  renderCorr();
   document.getElementById('corrSub').textContent=CORR.length?`${ymLbl(monthOfWeek(WEEK))} · ${CORR.length} поз. · в коробах`:'';
   document.getElementById('setModal').classList.remove('on');
   document.getElementById('corrModal').classList.add('on');
@@ -940,7 +961,7 @@ function openCorr(){
 function exportCorr(){
   if(!window.XLSX){ document.getElementById('err').textContent='Не загрузилась библиотека Excel — обновите страницу'; return; }
   if(!CORR.length) return;
-  const ws=XLSX.utils.aoa_to_sheet([['Артикул','Было','Стало','Разница'],...CORR.map(c=>[c.offer_id,c.was,c.became,c.diff])]);
+  const ws=XLSX.utils.aoa_to_sheet([['Группа','Артикул','Было','Стало','Разница'],...CORR.map(c=>[c.grp||'',c.offer_id,c.was,c.became,c.diff])]);
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Корректировка');
   XLSX.writeFile(wb,`Корректировка_потребности_${ENTITY}_${monthOfWeek(WEEK)}.xlsx`);
 }
