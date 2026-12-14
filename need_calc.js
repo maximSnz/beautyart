@@ -54,8 +54,8 @@ function needSettings(monthsDb,month,seedLt){
   return {lt:lt?JSON.parse(JSON.stringify(lt.v)):seed, ltSrc:lt?lt.src:'seed', boost:{...(own.demand_boost||{})}, excl:new Set((ex?.v||[]).map(Number))};
 }
 // Гибридный спрос для пересчёта потребности (09.12.2026, решения владельца; только ИП — «Корректировка потребности месяца»):
-// прошедшие дни (≤ hyb.cut) — фактические продажи product_sales по дням, все будущие — среднесуточные факта последней
-// закрытой недели (hyb.factAvg). Используется вместе с needBuild({...,hyb}); без hyb — прежний расчёт по плану.
+// прошедшие дни (≤ hyb.cut) — фактические продажи product_sales по дням, все будущие — темп hyb.factAvg
+// (с 14.12.2026 — та же смесь трёх недель 50/30/20, что и в автовыборе недели). Без hyb — прежний расчёт по плану.
 function needHybFn(hyb){
   const day=(id,d)=>d<=hyb.cut?(Number(hyb.actual(id,d))||0):(Number(hyb.factAvg(id))||0);
   return {day,sum:(id,a,n)=>{let s=0;for(let i=0,d=a;i<n;i++,d=nAdd(d,1)) s+=day(id,d);return s;}};
@@ -81,7 +81,7 @@ function needBuild({prod,dem,demAt,plans,needs,req,set,cost,month,live,hyb}){
     const planIso=(H||P).sum(id,iso.from,nDays)*k, nod=!(adsT>0);
     const parts=nod?[{c:null,sh:1,ads:0,now:cls.reduce((s,c)=>s+(dm[c]?.av||0)+(dm[c]?.tr||0)+(rq[c]||0)*p.box_qty,0),D:Davg}]
       :cls.map(c=>({c,sh:(Number(dm[c]?.ads)||0)/adsT,ads:Number(dm[c]?.ads)||0,now:(dm[c]?.av||0)+(dm[c]?.tr||0)+(rq[c]||0)*p.box_qty,D:lt[c]?needDays(lt[c]):Davg}));
-    const rows=parts.map(x=>{ const S=planIso*x.sh, tEnd=(H||P).sum(id,nAdd(iso.to,1),x.D)*k*x.sh, tSt=(H||P).sum(id,iso.from,x.D)*k*x.sh, sell=H?hyb.factAvg(id)*x.sh*dts:x.ads*dts;
+    const rows=parts.map(x=>{ const S=planIso*x.sh, tEnd=(H||P).sum(id,nAdd(iso.to,1),x.D)*k*x.sh, tSt=(H||P).sum(id,iso.from,x.D)*k*x.sh, sell=H?H.sum(id,iso.from,dts)*x.sh:x.ads*dts;
       const start=dts>0?Math.max(x.now-sell,tSt):x.now, raw=S+tEnd-start; return {...x,S,tEnd,tSt,sell,start,raw,box:Math.max(0,Math.ceil(raw/p.box_qty-1e-9))}; });
     const T=f=>rows.reduce((s,r)=>s+r[f],0), calc=T('box');
     const stock=cls.reduce((s,c)=>s+(dm[c]?.av||0)+(dm[c]?.tr||0),0), reqQty=cls.reduce((s,c)=>s+(rq[c]||0),0)*p.box_qty;
