@@ -541,8 +541,10 @@ async function loadWeek(){
   MONTH_REQ={}; mr.forEach(l=>{ MONTH_REQ[l.product_id]=(MONTH_REQ[l.product_id]||0)+(l.requested_boxes||0); });
   MONTH_W={}; MWEEKS=[...mWeeks].sort(); mr.forEach(l=>{ const o=MONTH_W[l.product_id]=MONTH_W[l.product_id]||{}; o[l.week]=(o[l.week]||0)+(l.requested_boxes||0); });
   await loadSales(month);
-  // «План продаж»: отсечка — конец выбранной недели, но не позже вчера (14.12.2026) — прошедшие недели сравнимы с фактом
-  if(ISO){ const y=addD(localISO(new Date()),-1), we=addD(WEEK,6); let e=we<y?we:y; if(e>ISO.to)e=ISO.to; ISO.end=e>=ISO.from?e:null; }
+  // «План продаж» (14.12.2026): эталон — по конец выбранной недели; факт — по вчера, дальше прогноз по темпу товара за 28 дней
+  if(ISO){ const y=addD(localISO(new Date()),-1), we=addD(WEEK,6); let e=we>ISO.to?ISO.to:we; ISO.end=e>=ISO.from?e:null;
+    ISO.fact=ISO.end?(y>=ISO.end?ISO.end:(y>=ISO.from?y:null)):null;
+    ISO.d=ISO.end&&y<ISO.end?Math.round((parseISO(ISO.end)-parseISO(y))/864e5):0; }
   OPEN=null; build(); render();
 }
 
@@ -638,7 +640,7 @@ function renderCards(){
   const v=vis(true), // «Только отклонения» — только для обработки таблицы, на итоги не влияет
     q=S(v,reqOf), b=S(v,buyOf), ag=S(v,p=>p.ag), has=v.some(p=>p.ag!=null);
   CTIPS=[]; ptipOn(document.getElementById('cards'),'.card[data-ct]',el=>CTIPS[+el.dataset.ct]);
-  document.getElementById('cards').innerHTML=[['Заявлено, кор.',nf.format(q)],['Согласовано, кор.',has?nf.format(ag):'—',has&&b?Math.round(ag/b*100)+'% к закупке ('+nf.format(b)+' кор.)':'вносит закупщик в сводной заявке'],...(()=>{const x=pctSum(v);const p1=x.nN>0?Math.round(x.nF/x.nN*100):null,p2=x.nO>0?Math.round(x.nF/x.nO*100):null;const nv=x.nN>0?needDisp(x.nF,x.nN)+(p2!=null&&Math.abs(p1-p2)>20?' <span class="dim">/ '+needDisp(x.nF,x.nO)+'</span>':''):'—';return [['Потребность месяца',nv,x.nN>0?'заказано '+nf.format(x.nF)+' из '+nf.format(x.nN)+' кор.':'',x.nN>0?(()=>{const hn=v.filter(hasNeed);return needTip(x.nN,x.nF,w=>S(hn,p=>MONTH_W[p.product_id]?.[w]||0),S(hn,p=>reqOf(p)));})():null],['План продаж месяца',x.pN>0&&ISO?.end?planDisp(x.pF,x.pT,x.pN):'—',x.pN>0?'заказы '+nf.format(x.pF)+' из '+nf.format(Math.round(x.pN))+' шт':'',x.pN>0&&ISO?.end?planTip(v.filter(hasPlan)):null]];})()]
+  document.getElementById('cards').innerHTML=[['Заявлено, кор.',nf.format(q)],['Согласовано, кор.',has?nf.format(ag):'—',has&&b?Math.round(ag/b*100)+'% к закупке ('+nf.format(b)+' кор.)':'вносит закупщик в сводной заявке'],...(()=>{const x=pctSum(v);const p1=x.nN>0?Math.round(x.nF/x.nN*100):null,p2=x.nO>0?Math.round(x.nF/x.nO*100):null;const nv=x.nN>0?needDisp(x.nF,x.nN)+(p2!=null&&Math.abs(p1-p2)>20?' <span class="dim">/ '+needDisp(x.nF,x.nO)+'</span>':''):'—';return [['Потребность месяца',nv,x.nN>0?'заказано '+nf.format(x.nF)+' из '+nf.format(x.nN)+' кор.':'',x.nN>0?(()=>{const hn=v.filter(hasNeed);return needTip(x.nN,x.nF,w=>S(hn,p=>MONTH_W[p.product_id]?.[w]||0),S(hn,p=>reqOf(p)));})():null],['План продаж месяца',x.pN>0&&ISO?.end?planHtml(x.pF,x.pT,x.pN):'—',x.pN>0?'заказы '+nf.format(x.pF)+' из '+nf.format(Math.round(x.pN))+' шт':'',x.pN>0&&ISO?.end?planTip(v.filter(hasPlan)):null]];})()]
     .map(([l,x,sub,ct])=>`<div class="card"${ct?` data-ct="${CTIPS.push(ct)-1}"`:''}><div class="l">${l}</div><div class="v">${x}</div>${sub?`<div class="l">${sub}</div>`:''}</div>`).join('');
 }
 // окно «Настройки расчёта» (17.11.2026, решение владельца): 1) вариант спроса — карточки с расчётом недели по каждому варианту;
@@ -797,7 +799,7 @@ const effOf=(a,b)=>{let e=0;for(let d=a;d<=b;d=addD(d,1)){const w=parseISO(d).ge
 // План продаж в ISO-неделях (19.11.2026, решение владельца): ISO-месяц — ISO-недели месяца заявки (ноябрь 2026 — 02.11–29.11), как у потребности;
 // план дня — план своего календарного месяца ÷ его эфф. дни (выходной × 0,7): в неделю на стыке месяцев попадают два плана.
 // Выполнение = заказы с начала ISO-месяца по вчера ÷ план ISO-месяца; эталон = план с начала ISO-месяца по вчера ÷ план ISO-месяца.
-let PLANS={}, SALESD={}, ISO=null;
+let PLANS={}, SALESD={}, RATE={}, ISO=null;
 const PID=p=>p.product_id, dayW=d=>{const w=parseISO(d).getDay();return w===0||w===6?0.7:1;}, EFFM={};
 const effM=m=>EFFM[m]??=effOf(m+'-01',localISO(new Date(+m.slice(0,4),+m.slice(5),0)));
 const pDay=(id,d)=>{const m=d.slice(0,7), q=PLANS[m]?.[id]||0; return q?q/effM(m)*dayW(d):0;};
@@ -806,24 +808,30 @@ const fSum=(id,a,b)=>{const o=SALESD[id];if(!o) return 0;let s=0;for(let d=a;d<=
 function isoRange(month,yest){ const w=isoWeeksOfMonth(month), from=w[0], to=addD(w[w.length-1],6), ms=[];
   for(let d=from;d<=to;d=addD(d,1)) if(!ms.includes(d.slice(0,7))) ms.push(d.slice(0,7));
   return {weeks:w,from,to,end:yest>=from?(yest<to?yest:to):null,months:ms}; }
-const planM=p=>ISO?pSum(PID(p),ISO.from,ISO.to):0, planTo=p=>ISO?.end?pSum(PID(p),ISO.from,ISO.end):0, factS=p=>ISO?.end?fSum(PID(p),ISO.from,ISO.end):0, hasPlan=p=>planM(p)>0;
+const planM=p=>ISO?pSum(PID(p),ISO.from,ISO.to):0, planTo=p=>ISO?.end?pSum(PID(p),ISO.from,ISO.end):0, hasPlan=p=>planM(p)>0;
+// факт-прогноз (14.12.2026): заказы по вчера + темп товара за 28 дней × дни до конца недели; нет продаж — плановый темп (план дня)
+const factS=p=>{ if(!ISO?.fact) return 0; const a=fSum(PID(p),ISO.from,ISO.fact); if(!ISO.d) return a; const r=RATE[PID(p)]||0; return a+(r>0?r*ISO.d:pSum(PID(p),addD(ISO.fact,1),ISO.end)); };
 function planDisp(f,e,t){ if(!(t>0)) return '—'; const a=Math.round(f/t*100), b=Math.round(e/t*100); return `${a}% (${dSgn(a-b)}%)`; }
+// прогноз незакончившейся недели — «≈» бледным (14.12.2026)
+const planHtml=(f,e,t)=>ISO?.d>0?`<span class="dim">≈${planDisp(f,e,t)}</span>`:planDisp(f,e,t);
 // подсказка: план ISO-месяца, заказы по неделям (факт из плана недели), выполнение, эталон, отклонение — ячейка товара и карточка
 function planTip(ps){ const P=(a,b)=>ps.reduce((s,p)=>s+pSum(PID(p),a,b),0), F=(a,b)=>ps.reduce((s,p)=>s+fSum(PID(p),a,b),0);
-  const t=P(ISO.from,ISO.to), e=P(ISO.from,ISO.end), f=F(ISO.from,ISO.end), a=Math.round(f/t*100), b=Math.round(e/t*100);
-  return {h:'Выполнение плана продаж к '+ddmm(ISO.end),rows:[[`План месяца (${ddmm(ISO.from)}–${ddmm(ISO.to)})`,nf.format(Math.round(t))+' шт'],['Заказы с '+ddmm(ISO.from),nf.format(f)+' шт'],
+  const t=P(ISO.from,ISO.to), e=P(ISO.from,ISO.end), f=ps.reduce((s,p)=>s+factS(p),0), a=Math.round(f/t*100), b=Math.round(e/t*100);
+  return {h:'Выполнение плана продаж к '+ddmm(ISO.end)+(ISO.d>0?' (прогноз)':''),rows:[[`План месяца (${ddmm(ISO.from)}–${ddmm(ISO.to)})`,nf.format(Math.round(t))+' шт'],['Заказы с '+ddmm(ISO.from),nf.format(f)+' шт'],
     ...ISO.weeks.map(w=>{const we=addD(w,6); return ['  '+wkLbl(w),(w<=ISO.end?nf.format(F(w,we<ISO.end?we:ISO.end))+' из ':'план ')+nf.format(Math.round(P(w,we)))+' шт'];}),null,
     ['Выполнение месяца',a+'%','',1],['Эталон к '+ddmm(ISO.end),b+'%'],['Отклонение от эталона',dSgn(a-b)+'%',tipCls(f,e)],['Отклонение от эталона, шт',sgn(f-e)+' шт',tipCls(f,e)]]}; }
 async function loadSales(month){
   if(SALES_M===month) return;
   const r=isoRange(month,addD(localISO(new Date()),-1)); PLANS={}; SALESD={}; ISO=null;
   // план и факт последней закрытой недели (для автовыбора и корректировки) — могут быть в предыдущем месяце
-  const lw=BEST_W[4], months=[...new Set([...r.months, lw?lw.slice(0,7):null].filter(Boolean))], salesFrom=lw&&lw<r.from?lw:r.from;
+  const yst=addD(localISO(new Date()),-1), rateFrom=addD(yst,-27), lw=BEST_W[4], months=[...new Set([...r.months, lw?lw.slice(0,7):null, rateFrom.slice(0,7)].filter(Boolean))], salesFrom=[r.from, lw||r.from, rateFrom].sort()[0];
   const byOffer={}; PROD.forEach(p=>byOffer[p.offer_id]=p.product_id);
   (await getAll(`/rest/v1/sales_plan?select=month,product_id,plan_qty&month=in.(${months.map(m=>'"'+m+'"').join(',')})&order=month,product_id`)).forEach(x=>{ if(x.plan_qty>0) (PLANS[x.month]=PLANS[x.month]||{})[x.product_id]=Number(x.plan_qty); });
   SPLAN=PLANS[month]||{};
   // product_sales — по складам: суммируем по дням; постранично с сортировкой по полному ключу
   if(r.end) (await getAll(`/rest/v1/product_sales?select=offer_id,sale_date,qty&sale_date=gte.${salesFrom}&sale_date=lte.${r.end}&order=sale_date,offer_id,warehouse_name`)).forEach(x=>{ const pid=byOffer[x.offer_id]; if(pid==null) return; const o=SALESD[pid]=SALESD[pid]||{}; o[x.sale_date]=(o[x.sale_date]||0)+(Number(x.qty)||0); });
+  // темп товара за 28 дней (16.11–13.12 и т. п.) — для прогноза «Плана продаж» на незакончившуюся неделю (14.12.2026)
+  RATE={}; Object.keys(SALESD).forEach(id=>{ let s=0; for(let d=rateFrom;d<=yst;d=addD(d,1)) s+=SALESD[id][d]||0; RATE[id]=s/28; });
   ISO=r; SALES_M=month;
 }
 const nShare=()=>{const w=isoWeeksOfMonth(monthOfWeek(WEEK));return {i:w.indexOf(WEEK)+1,n:w.length};};
@@ -874,12 +882,12 @@ function needCells(p){
   const t=planM(p), f=factS(p), e=planTo(p);
   const b=!(t>0)?`<td class="n mute"${tip({h:'План продаж',rows:[['Заказы с '+ddmm(ISO?.from||WEEK),nf.format(f)+' шт']],m:'Плана продаж нет'})}>—</td>`
     :!ISO.end?`<td class="n mute"${tip({h:'План продаж',rows:[['План месяца',nf.format(Math.round(t))+' шт']],m:'Месяц ещё не начался'})}>—</td>`
-    :`<td class="n ${pctCls(f,e)}"${tip(planTip([p]))}>${planDisp(f,e,t)}</td>`;
+    :`<td class="n ${pctCls(f,e)}"${tip(planTip([p]))}>${planHtml(f,e,t)}</td>`;
   return a+b;
 }
 // итог группы / всех товаров: Σ факт ÷ Σ цели к сегодня (только товары с потребностью / с планом)
 function pctSum(v){const hn=v.filter(hasNeed), hp=v.filter(hasPlan);return {nF:S(hn,mNowOf),nT:S(hn,needTo),nN:S(hn,mNeedOf),nO:S(hn,p=>NORD[p.product_id]||0),pF:S(hp,factS),pT:S(hp,planTo),pN:S(hp,planM)};}
-function grpPct(g){const x=pctSum(g);return (x.nN>0?` · потребность ${needDisp(x.nF,x.nN)}`:'')+(x.pN>0&&ISO?.end?` · план продаж ${planDisp(x.pF,x.pT,x.pN)}`:'');}
+function grpPct(g){const x=pctSum(g);return (x.nN>0?` · потребность ${needDisp(x.nF,x.nN)}`:'')+(x.pN>0&&ISO?.end?` · план продаж ${planHtml(x.pF,x.pT,x.pN)}`:'');}
 
 // ===== Корректировка потребности месяца (09.12.2026, решения владельца; ИП) =====
 // Автовыбор: сравнение среднесуточных последней полностью закрытой недели по плану ISO (п.1) и по факту (п.2).
