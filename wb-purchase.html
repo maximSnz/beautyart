@@ -393,11 +393,12 @@ async function patchWeek(body){
 let PROD=[],NOBOX=[],LIVE={},SNAP=null,BASE_LT=null,SCS=[],OKSC={},WEEKS={},ORD=[],ORD_FROM='';
 let WEEK=addD(keyOfMonday(new Date()),7),OPEN1=new Set(),K1=[];
 let WLT=null,LT_SRC='',LINES=new Map(),PREV=new Map(),SUP={},DIST={},MODEL=[],DEBT={};
-// методики спроса, повышение, исключения (18.11.2026, как у Ozon): purchase_weeks → wb_purchase_weeks.demand_mode / demand_boost, wb_purchase_excluded
-const MODES=[['ads28','Продажи за 28 дней'],['best5','Лучшая неделя товара за 5 последних недель'],['last1','Последняя закрытая неделя']];
+// методики спроса, повышение, исключения (18.11.2026, как у Ozon; 14.12.2026 — «лучшая неделя за 5 недель» убрана как избыточная):
+// purchase_weeks → wb_purchase_weeks.demand_mode / demand_boost, wb_purchase_excluded
+const MODES=[['ads28','Продажи за 28 дней'],['last1','Последняя закрытая неделя']];
 let BEST={},BEST_W=[],HAS_MODE=false,MODE_NEW='ads28',MODE_FORCE=null,HAS_BOOST=false,BOOST_NEW={},EXCL=new Set(),HAS_EXCL=false;
 const MODE=()=>MODE_FORCE||(WEEKS[WEEK]?(WEEKS[WEEK].demand_mode||'ads28'):MODE_NEW);
-const weekQ=(bw,m)=>m==='best5'?(bw?.q||0):m==='last1'?(bw?.all?.[BEST_W[4]]||0):0;
+const weekQ=(bw,m)=>m==='last1'?(bw?.all?.[BEST_W[4]]||0):0;
 const BOOST=()=>WEEKS[WEEK]?(WEEKS[WEEK].demand_boost||{}):BOOST_NEW;
 const boostOf=p=>{const b=BOOST(), v=b['p:'+p.chrt_id]; return Number(v!=null?v:b[p.grp])||0;};
 // группы — как «Сводный отчёт» WB: свои группы по артикулу, иначе предмет WB
@@ -441,9 +442,8 @@ async function loadBase(){
   const wEnd=addD(BEST_W[4],6);
   od.forEach(x=>{ if(x.chrt_id==null)return;
     if(x.order_day>=from28){ const o=L(x.chrt_id); o.orders++; const k=x.okrug||'не указан'; o.ok[k]=(o.ok[k]||0)+1; }
-    // недели для методик «лучшая» и «последняя» — заказы с отменами, как спрос 28 дней
-    if(x.order_day>=BEST_W[0]&&x.order_day<=wEnd){ const w=keyOfMonday(parseISO(x.order_day)), b=BEST[x.chrt_id]||(BEST[x.chrt_id]={q:0,week:null,all:{}}); b.all[w]=(b.all[w]||0)+1; } });
-  Object.values(BEST).forEach(b=>Object.entries(b.all).forEach(([w,q])=>{ if(q>b.q){b.q=q;b.week=w;} }));
+    // недели для «последней недели» — заказы с отменами, как спрос 28 дней
+    if(x.order_day>=BEST_W[0]&&x.order_day<=wEnd){ const w=keyOfMonday(parseISO(x.order_day)), b=BEST[x.chrt_id]||(BEST[x.chrt_id]={all:{}}); b.all[w]=(b.all[w]||0)+1; } });
   const live=new Set(sp.filter(x=>SUP_TRANSIT.has(x.status_id)).map(x=>x.supply_id));
   sg.forEach(g=>{ if(!live.has(g.supply_id)||g.chrt_id==null)return; L(g.chrt_id).transit+=Math.max(0,(g.quantity||0)-(g.accepted_quantity||0)); });
   BASE_LT=lt[0]||null; OKSC={}; ok.forEach(x=>OKSC[x.okrug]=x.sc); SCS=[...new Set(ok.map(x=>x.sc))].sort((a,b)=>a.localeCompare(b,'ru'));
@@ -614,7 +614,6 @@ function demTip(p){
   const used=d.mode, lw=b&&b.all[BEST_W[4]]!=null?b.all[BEST_W[4]]:0;
   const rows=[['Продажи за 28 дней',nf.format(d.a28)+' шт/дн',used==='ads28'?'G':''],null,
     ['Последняя закрытая неделя',nf.format(lw/7)+' шт/дн',used==='last1'?'G':''],null,
-    ['Лучшая неделя за 5 недель',b&&b.q?nf.format(b.q/7)+' шт/дн':'0 шт/дн',used==='best5'?'G':''],
     ...BEST_W.map(w=>['  неделя '+ddmm(w),nf.format(b&&b.all[w]||0)+' шт'])];
   if(d.bst){ const own=BOOST()['p:'+p.chrt_id]!=null; rows.push(null,[own?'Повышение спроса размера':'Повышение спроса группы','+'+d.bst+'%','G'],['В расчёте',nf.format(p.ads)+' шт/дн','G']); }
   return {h:'Спрос',rows};
@@ -789,7 +788,7 @@ function renderLT(){
   document.getElementById('setSub').innerHTML=live?'':'🔒 только просмотр — заявка отправлена';
   if(!document.getElementById('setModal').classList.contains('on')) return;
   const md=MODE(), mEd=HAS_MODE&&live, tot=live?modeTotals():null;
-  const MD={ads28:'Среднесуточные заказы WB за 28 дней (с отменами).',best5:'Лучшая неделя размера за период.',last1:'Последняя закрытая неделя размера.'};
+  const MD={ads28:'Среднесуточные заказы WB за 28 дней (с отменами).',last1:'Последняя закрытая неделя размера.'};
   let h=`<div class="ssec"><h4>Методика расчёта</h4>${HAS_MODE?'':'<div class="hint bad">Нужен SQL 2026-11-18_wb_purchase_settings.sql — до него только «Продажи за 28 дней».</div>'}<div class="modes">`
     +MODES.map(([k,t])=>`<div class="mcard${k===md?' on':''}${mEd?'':' dis'}" ${mEd&&k!==md?`onclick="setMode('${k}')"`:''}><div class="mt"><span class="mdot"></span>${t}</div><div class="md">${MD[k]}</div>${tot?`<div class="mv"><div><b>${nf.format(tot[k].box)}</b><span>коробов</span></div><div><b>${nf.format(Math.round(tot[k].pal*10)/10)}</b><span>паллет</span></div></div>`:''}</div>`).join('')+`</div>`;
   if(live){
