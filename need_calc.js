@@ -53,7 +53,7 @@ function needSettings(monthsDb,month,seedLt){
   const seed={}; (seedLt||[]).forEach(c=>{ seed[c.cluster]={...Object.fromEntries(NEED_LT_F.map(f=>[f,Number(c[f])||0])),target_days:Number(c.target_days)||0,blocked:!!c.blocked}; });
   return {lt:lt?JSON.parse(JSON.stringify(lt.v)):seed, ltSrc:lt?lt.src:'seed', boost:{...(own.demand_boost||{})}, excl:new Set((ex?.v||[]).map(Number))};
 }
-// Гибридный спрос для пересчёта потребности (09.12.2026, решения владельца; только ИП — «Корректировка потребности месяца»):
+// Гибридный спрос для пересчёта потребности (09.12.2026, решения владельца; «Корректировка потребности месяца»):
 // прошедшие дни (≤ hyb.cut) — фактические продажи product_sales по дням, все будущие — темп hyb.factAvg
 // (с 14.12.2026 — та же смесь трёх недель 50/30/20, что и в автовыборе недели). Без hyb — прежний расчёт по плану.
 function needHybFn(hyb){
