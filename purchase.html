@@ -308,7 +308,7 @@
     <div class="wbar">
       <button class="wbtn" onclick="shiftWeek(-7)" title="Предыдущая неделя"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M8.5 1.5 3 6l5.5 4.5z" fill="currentColor"/></svg></button>
       <div class="wlbl" id="wlbl"></div>
-      <button class="wbtn" onclick="shiftWeek(7)" title="Следующая неделя"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 1.5 9 6l-5.5 4.5z" fill="currentColor"/></svg></button>
+      <button class="wbtn" id="nextW" onclick="shiftWeek(7)" title="Следующая неделя"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 1.5 9 6l-5.5 4.5z" fill="currentColor"/></svg></button>
       <button class="wbtn" onclick="openSet()" title="Настройки расчёта">⚙️</button>
       <span style="flex:1"></span>
       <span id="actions"></span>
@@ -451,6 +451,8 @@ function planDayOf(p){ const m=monthOfWeek(WEEK), q=PLANS[m]?.[p.product_id]||0;
 let MODE_FORCE=null, STEP_SEEN={};
 const MODE=()=>MODE_FORCE||(WEEKS[WEEK]?(WEEKS[WEEK].demand_mode||MODE_NEW):MODE_NEW);
 let WEEK=addD(keyOfMonday(new Date()),7),F='all',OPEN=null,OPEN1=new Set(),OPEN2=new Set(),OPEN3=new Set(),K1=[],K2=[],K3=[],NEED_ST=null;
+// дальше следующей недели не заглядываем: черновики создаются только на текущую и следующую недели (решение владельца 14.12.2026)
+const MAXW=addD(keyOfMonday(new Date()),7);
 let WLT={},LT_SRC='',LINES=new Map(),PREV=new Map(),SUP={},NEEDS={},MONTH_REQ={},MONTH_W={},MWEEKS=[],MODEL=[],DEBT={},FACT_OK=true;
 // корректировка потребности месяца (09.12.2026): NEED_CTX / NEED_SET — контекст и настройки потребности (need_calc.js, черновик),
 // CORR — позиции для формы «артикул · было · стало · разница» (см. correctionModel)
@@ -612,6 +614,7 @@ function render(){
   const st=ST();
   document.querySelectorAll('[data-f]').forEach(b=>b.classList.toggle('on',b.dataset.f===F));
   document.getElementById('wlbl').textContent=`${ddmm(WEEK)}–${ddmm(addD(WEEK,6))}`;
+  document.getElementById('nextW').disabled=WEEK>=MAXW;
   const stIdx=st?STAGES.findIndex(s=>s[0]===st):-1;
   // анимация: стадия недели сменилась (та же неделя) — новая активная «выпрыгивает», пройденные — зеленеют
   const moved=STEP_SEEN.week===WEEK&&STEP_SEEN.st!==st, was=STEP_SEEN.st?STAGES.findIndex(x=>x[0]===STEP_SEEN.st):-1; STEP_SEEN={week:WEEK,st};
@@ -1025,7 +1028,7 @@ function palTipBind(){
 }
 
 // ===== действия =====
-function shiftWeek(n){WEEK=addD(WEEK,n);loadWeek().catch(e=>document.getElementById('err').textContent='Ошибка: '+e.message);}
+function shiftWeek(n){const w=addD(WEEK,n);if(w>MAXW)return;WEEK=w;loadWeek().catch(e=>document.getElementById('err').textContent='Ошибка: '+e.message);}
 function fail(e){document.getElementById('err').textContent='Не сохранилось: '+e.message;}
 const toInt=v=>{const n=Math.round(Number(String(v).replace(',','.')));return Number.isFinite(n)&&n>=0?n:0;};
 function lineRow(p,r,extra){return {week:WEEK,product_id:p.product_id,cluster:r.c,ads:r.ads,available:r.av,transit:r.tr,prev_boxes:r.prev,box_qty:p.box_qty,calc_boxes:r.calc,requested_boxes:r.req,updated_at:new Date().toISOString(),...extra};}
@@ -1131,6 +1134,7 @@ async function setMode(v){
   try{ await patchWeek({demand_mode:v}); WEEKS[WEEK].demand_mode=v; build(); render(); }catch(e){fail(e);}
 }
 async function createWeek(){
+  if(WEEK>MAXW) return;   // дальше следующей недели заявку не создаём
   if(!confirm(`Создать заявку на неделю ${ddmm(WEEK)}–${ddmm(addD(WEEK,6))}? Сроки скопируются ${LT_SRC.startsWith('copy')?'с недели '+ddmm(LT_SRC.slice(5)):'из значений по умолчанию'}.`)) return;
   try{
     await upsert('purchase_weeks',[{week:WEEK,status:'draft',...(HAS_MODE?{demand_mode:MODE_NEW}:{}),...(HAS_BOOST?{demand_boost:BOOST_NEW}:{})}],'week');
