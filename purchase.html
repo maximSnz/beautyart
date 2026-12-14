@@ -196,7 +196,6 @@
  table.corr tr.grp{cursor:pointer}
  table.corr tr.grp td{background:rgba(120,166,199,.08);font-weight:600}
  table.corr tr.grp:hover td{background:rgba(120,166,199,.14)}
- table.corr td.ind{padding-left:28px}
  .corract{display:flex;justify-content:flex-end;margin-top:14px}
  .ssec{margin:6px 0 18px}.ssec h4{margin:0 0 8px;font-weight:normal;font-size:1.08em;color:#544273}.ssec .hint{font-size:.85em;color:#94a3b8;margin:-4px 0 10px}
  .modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
@@ -930,32 +929,58 @@ function correctionModel(){
   return CORR;
 }
 function closeCorr(){ document.getElementById('corrModal').classList.remove('on'); document.getElementById('setModal').classList.add('on'); }
-// вид формы (14.12.2026): «Группа» — дерево группа → товары, как в «Сводном отчёте»; «Товар» — плоский список
+// вид формы (14.12.2026): «Группа» — дерево как в «Сводном отчёте»: категория → группа перчаток (модель + цвет) → артикул; «Товар» — плоский список
 let CORR_GRP=(()=>{try{return (localStorage.getItem('ba_corr_view')||'grp')!=='prod'}catch(e){return true}})();
-const CORR_OPEN=new Set();   // раскрытые группы — по щелчку (как SUM_FAM_OPEN в «Сводном отчёте»); по умолчанию все свёрнуты
-let CORR_GROUPS=[];
-function corrToggleGrp(i){ const g=CORR_GROUPS[i]; if(g==null) return; CORR_OPEN.has(g)?CORR_OPEN.delete(g):CORR_OPEN.add(g); renderCorr(); }
+const CORR_OPEN=new Set();   // раскрытые узлы — по щелчку (как SUM_FAM_OPEN в «Сводном отчёте»); по умолчанию всё свёрнуто
+let CORR_KEYS=[];            // ключи узлов текущей отрисовки — в onclick передаётся номер (в названии категории могут быть кавычки)
+function corrToggleNode(i){ const k=CORR_KEYS[i]; if(k==null) return; CORR_OPEN.has(k)?CORR_OPEN.delete(k):CORR_OPEN.add(k); renderCorr(); }
 function corrToggle(v){ CORR_GRP=v==='grp'; try{localStorage.setItem('ba_corr_view',v)}catch(e){} renderCorr(); }
-function corrRow(c,ind){
+// группа перчаток — модель + цвет (+ фасовка): то же правило, что в «Сводном отчёте» (gloveFamily, главная)
+const GLV_COLORS=new Set(['BLK','BLU','PNK','GRY','YLW','PUR','CLR','WHT','GRN','RED','ORG','BRN','BEG']);
+function gloveFamily(offer){
+  const s=String(offer).split('-');
+  if(s[0]!=='GLV')return null;
+  for(let i=2;i<s.length;i++)if(GLV_COLORS.has(s[i])){const e=/^\d+$/.test(s[i+1]||'')?i+1:i;return e>i||e<s.length-1?s.slice(0,e+1).join('-'):null;}   // фасовка (число после цвета) — часть группы
+  return null;
+}
+// дерево позиций: категория → группа перчаток (от 2 размеров) → артикул; узлы — по убыванию |разницы|
+function corrTree(){
+  const abs=n=>S(n.items,c=>Math.abs(c.diff)), mk=(key,label,items,kids)=>({key,label,items,kids}), leaf=c=>mk('p:'+c.offer_id,c.offer_id,[c],null);
+  const cats=new Map();
+  CORR.forEach(c=>{ const g=c.grp||'Без группы'; if(!cats.has(g))cats.set(g,[]); cats.get(g).push(c); });
+  const out=[];
+  cats.forEach((items,cat)=>{
+    const fam=new Map(), flat=[];
+    items.forEach(c=>{ const f=gloveFamily(c.offer_id); if(!f){flat.push(c);return;} if(!fam.has(f))fam.set(f,[]); fam.get(f).push(c); });
+    const kids=flat.map(leaf);
+    fam.forEach((fm,f)=>{ if(fm.length<2){ kids.push(leaf(fm[0])); return; }
+      kids.push(mk('f:'+f,`${f}-* (${fm.length} разм.)`,fm,fm.slice().sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)||a.offer_id.localeCompare(b.offer_id)).map(leaf))); });
+    kids.sort((a,b)=>abs(b)-abs(a)||a.label.localeCompare(b.label,'ru'));
+    out.push(mk('c:'+cat,cat,items,kids));
+  });
+  return out.sort((a,b)=>abs(b)-abs(a)||a.label.localeCompare(b.label,'ru'));
+}
+function corrNode(n,dp){
+  const gi=CORR_KEYS.push(n.key)-1, lf=!n.kids;
+  const w=S(n.items,c=>c.was), b=S(n.items,c=>c.became), d=b-w, cls=d>0?'bad':d<0?'ok':'';
+  const on=lf||CORR_OPEN.has(n.key);
+  return `<tr class="${lf?'item':'grp'}"${lf?'':` onclick="corrToggleNode(${gi})" title="Щелчок — раскрыть / свернуть"`}>`
+    +`<td style="padding-left:${3+dp*16}px">${lf?'':(on?'▾ ':'▸ ')}${esc(n.label)}${lf?'':` <span class="mute">(${n.items.length})</span>`}</td>`
+    +`<td class="n">${nf.format(w)}</td><td class="n">${nf.format(b)}</td><td class="n ${cls}">${(d>0?'+':'')+nf.format(d)}</td></tr>`
+    +(on&&n.kids?n.kids.map(k=>corrNode(k,dp+1)).join(''):'');
+}
+function corrRow(c){
   const cls=c.diff>0?'bad':c.diff<0?'ok':'';
-  return `<tr><td${ind?' class="ind"':''}>${esc(c.offer_id)}</td><td class="n">${nf.format(c.was)}</td><td class="n">${nf.format(c.became)}</td><td class="n ${cls}">${(c.diff>0?'+':'')+nf.format(c.diff)}</td></tr>`;
+  return `<tr class="item"><td>${esc(c.offer_id)}</td><td class="n">${nf.format(c.was)}</td><td class="n">${nf.format(c.became)}</td><td class="n ${cls}">${(c.diff>0?'+':'')+nf.format(c.diff)}</td></tr>`;
 }
 function renderCorr(){
   const body=document.getElementById('corrBody');
   if(!CORR.length){ body.innerHTML='<div class="mute">Нет позиций для корректировки.</div>'; return; }
   const tog=`<div class="bmode"><button class="btn2 ${CORR_GRP?'on':''}" onclick="corrToggle('grp')">Группа</button><button class="btn2 ${CORR_GRP?'':'on'}" onclick="corrToggle('prod')">Товар</button></div>`;
-  let rows;
-  if(CORR_GRP){
-    const by={}; CORR.forEach(c=>{ const g=c.grp||'Без группы'; (by[g]=by[g]||[]).push(c); });
-    CORR_GROUPS=Object.keys(by).sort((a,b)=>S(by[b],c=>Math.abs(c.diff))-S(by[a],c=>Math.abs(c.diff))||a.localeCompare(b,'ru'));
-    rows=CORR_GROUPS.map((g,gi)=>{
-      const it=by[g], on=CORR_OPEN.has(g), w=S(it,c=>c.was), b=S(it,c=>c.became), d=b-w, cls=d>0?'bad':d<0?'ok':'';
-      return `<tr class="grp" onclick="corrToggleGrp(${gi})" title="Щелчок — раскрыть / свернуть группу"><td>${on?'▾':'▸'} ${esc(g)} <span class="mute">(${it.length})</span></td><td class="n">${nf.format(w)}</td><td class="n">${nf.format(b)}</td><td class="n ${cls}">${(d>0?'+':'')+nf.format(d)}</td></tr>`
-        +(on?it.slice().sort((x,y)=>y.diff-x.diff||x.offer_id.localeCompare(y.offer_id)).map(c=>corrRow(c,1)).join(''):'');
-    }).join('');
-  }else rows=CORR.map(c=>corrRow(c,0)).join('');
+  CORR_KEYS=[];
+  const rows=CORR_GRP?corrTree().map(n=>corrNode(n,0)).join(''):CORR.slice().sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)||a.offer_id.localeCompare(b.offer_id)).map(corrRow).join('');
   body.innerHTML=tog+`<table class="corr"><colgroup><col style="width:40%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup>`
-    +`<thead><tr><th>${CORR_GRP?'Группа / артикул':'Артикул'}</th><th class="n">Было, кор.</th><th class="n">Стало, кор.</th><th class="n">Разница, кор.</th></tr></thead><tbody>${rows}</tbody></table>`;
+    +`<thead><tr><th>${CORR_GRP?'Категория / группа / артикул':'Артикул'}</th><th class="n">Было, кор.</th><th class="n">Стало, кор.</th><th class="n">Разница, кор.</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 function openCorr(){
   renderCorr();
