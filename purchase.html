@@ -425,7 +425,7 @@ async function patchWeek(body){
 let PROD=[],NOBOX=[],DEM=new Map(),DEM_AT='',SEED={},ACTIVE=new Set(),WEEKS={};
 // вариант расчёта спроса (17.11.2026, решения владельца; 14.12.2026 — «лучшая неделя за 5 недель» убрана как избыточная,
 // ни одна неделя на ней не стояла): 'ads28' — как раньше (среднесуточные продажи кластера за 28 дн, API Ozon);
-// 'last1' / 'auto' / 'plan' — по товару, по кластерам — по долям ads_cluster.
+// 'last1' / 'auto' — по товару, по кластерам — по долям ads_cluster.
 // 'auto' (09.12.2026, решение владельца; 14.12.2026 — спрос по смеси трёх недель): автовыбор — спрос товара =
 // 50% последней закрытой недели + 30% предыдущей + 20% двухнедельной давности (гасит промо-недели, но не отстаёт от роста,
 // как 28-дневное среднее; бэктест сентябрь–ноябрь: ошибка 22,0% и дрожь 3,0% против 22,6% и 9,4% у последней недели);
@@ -444,15 +444,14 @@ let BT_MODE='grp', BT_Q='';
 // товары, которые не заказываем (17.11.2026, решение владельца): справочник purchase_excluded; в черновике товар пропадает из заявки
 let EXCL=new Set(),HAS_EXCL=false;
 // 'last1' (17.11.2026, решение владельца) — последняя закрытая неделя товара (заказы ÷ 7), по кластерам — в долях ads_cluster
-// 'plan' (08.12.2026, решение владельца) — по плану продаж: спрос товара = план месяца ÷ эфф. дни месяца (план разложен по дням однородно),
-//   по кластерам — в долях ads_cluster, как last1; план месяца недели — из sales_plan (PLANS)
+// 'plan' (08.12.2026, решение владельца) — убрана 14.12.2026 как непригодная для заявки: план месяца — цель, а не прогноз
+//   текущего темпа, поэтому заявка выходила в разы больше (разбор — DETAILS.md 5.11). Данные плана (PLANS, pDay, effM) остались:
+//   их использует блок «План продаж» и отклонение факт/план у автовыбора.
 // 'auto' (09.12.2026, решение владельца; 14.12.2026 — смесь трёх недель) — автовыбор (по умолчанию для новых недель):
 // спрос = 50% последней закрытой недели + 30% предыдущей + 20% двухнедельной давности (веса AUTO_W)
 const AUTO_W=[0.5,0.3,0.2];
-const MODES=[['auto','Автовыбор: смесь трёх недель'],['ads28','Продажи за 28 дней'],['last1','Последняя закрытая неделя'],['plan','По плану продаж']];
+const MODES=[['auto','Автовыбор: смесь трёх недель'],['ads28','Продажи за 28 дней'],['last1','Последняя закрытая неделя']];
 const weekQ=(bw,m)=>(m==='last1')?(bw?.all?.[BEST_W[4]]||0):(m==='auto')?AUTO_W.reduce((s,w,i)=>s+w*(bw?.all?.[BEST_W[4-i]]||0),0):0;
-// спрос товара в день по плану продаж: план месяца недели (sales_plan) ÷ эффективные дни этого месяца
-function planDayOf(p){ const m=monthOfWeek(WEEK), q=PLANS[m]?.[p.product_id]||0; return q>0?q/effM(m):0; }
 let MODE_FORCE=null, STEP_SEEN={};
 const MODE=()=>MODE_FORCE||(WEEKS[WEEK]?(WEEKS[WEEK].demand_mode||MODE_NEW):MODE_NEW);
 let WEEK=addD(keyOfMonday(new Date()),7),F='all',OPEN=null,OPEN1=new Set(),OPEN2=new Set(),OPEN3=new Set(),K1=[],K2=[],K3=[],NEED_ST=null;
@@ -566,10 +565,10 @@ function build(){
     // все действующие кластеры, в т. ч. без спроса и товара — нулевыми строками (27.10.2026)
     Object.keys(WLT).forEach(c=>{ if(!(SEED[c]&&!ACTIVE.has(c))) names.add(c); }); ACTIVE.forEach(c=>names.add(c));
     const rows=[];
-    // last1/auto/plan: k = спрос товара в день (неделя ÷ 7 / смесь недель ÷ 7 / план месяца ÷ эфф. дни) ÷ Σ ads_cluster;
+    // last1/auto: k = спрос товара в день (неделя ÷ 7 / смесь недель ÷ 7) ÷ Σ ads_cluster;
     // нет спроса Ozon по кластерам — делить не по чему, остаётся как есть
     const sumAds=[...dem.values()].reduce((a,d)=>a+(Number(d.ads_cluster)||0),0), bw=BEST[p.product_id];
-    const dayDem=MODE()==='plan'?planDayOf(p):weekQ(bw,MODE())/7;
+    const dayDem=weekQ(bw,MODE())/7;
     const kDem=(live&&MODE()!=='ads28'&&sumAds>0?dayDem/sumAds:1)*(live?1+boostOf(p)/100:1);
     p.dem={sumAds,best:bw,k:kDem,mode:live?MODE():null};
     for(const c of names){
@@ -671,7 +670,7 @@ function renderLT(){
   document.getElementById('setSub').innerHTML=live?'':'🔒 только просмотр — заявка отправлена';
   if(!document.getElementById('setModal').classList.contains('on')) return;
   const md=MODE(), mEd=HAS_MODE&&live, tot=live?modeTotals():null;
-  const MD={auto:'Заказ по смеси трёх недель: 50% последней закрытой + 30% предыдущей + 20% двухнедельной давности. Если факт отклоняется от плана больше 10% — появится корректировка потребности месяца.',ads28:'Среднесуточные продажи кластера за 28 дней из API Ozon.',last1:'Последняя закрытая неделя товара; распределение по кластерам — в долях спроса Ozon.',plan:'План продаж месяца, разложенный по дням однородно; распределение по кластерам — в долях спроса Ozon.'};
+  const MD={auto:'Заказ по смеси трёх недель: 50% последней закрытой + 30% предыдущей + 20% двухнедельной давности. Если факт отклоняется от плана больше 10% — появится корректировка потребности месяца.',ads28:'Среднесуточные продажи кластера за 28 дней из API Ozon.',last1:'Последняя закрытая неделя товара; распределение по кластерам — в долях спроса Ozon.'};
   let h=`<div class="ssec"><h4>Методика расчёта</h4>${HAS_MODE?'':'<div class="hint bad">Нужен SQL 2026-11-17_purchase_weeks_demand_mode.sql — до него только «как сейчас».</div>'}<div class="modes">`
     +MODES.map(([k,t])=>`<div class="mcard${k===md?' on':''}${mEd?'':' dis'}" ${mEd&&k!==md?`onclick="setMode('${k}')"`:''}><div class="mt"><span class="mdot"></span>${t}</div><div class="md">${MD[k]}</div>${tot?`<div class="mv"><div><b>${nf.format(tot[k].box)}</b><span>коробов</span></div><div><b>${nf.format(Math.round(tot[k].pal*10)/10)}</b><span>паллет</span></div></div>`:''}</div>`).join('')
     +`</div>`;
@@ -864,8 +863,7 @@ function demTip(p){
     ['Смесь трёх недель',autoQ>0?nf.format(autoQ/7)+' шт/дн':'—',used==='auto'?'G':''],null,
     ['Последняя закрытая неделя',lw!=null?nf.format(lw/7)+' шт/дн':'—',used==='last1'?'G':''],null,
     ...BEST_W.map(w=>['  неделя '+ddmm(w),b&&b.all[w]!=null?nf.format(b.all[w])+' шт':'—']),
-    null,
-    ['По плану продаж',planDayOf(p)>0?nf.format(planDayOf(p))+' шт/дн':'—',used==='plan'?'G':'']];
+    null];
   // автовыбор (09.12.2026; 14.12.2026 — смесь трёх недель): состав смеси и отклонение факт/план последней недели (для корректировки потребности)
   if(usedRaw==='auto'){
     const lp=lwPlanDay(p), lf=lwFactDay(p), dv=lp>0?Math.abs(lf-lp)/lp:null;
