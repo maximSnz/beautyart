@@ -186,7 +186,7 @@
  .stitle{font-size:1.35em;color:#1C0D2E}.ssub{font-size:.88em;color:#94a3b8;margin-top:3px}
  .sx{background:none;border:0;font-size:1.3em;color:#94a3b8;cursor:pointer;padding:2px 6px;border-radius:8px}.sx:hover{color:#E33D78;background:#fdf2f7}
  .sbody{padding:14px 22px 20px;overflow:auto}
- .corrpanel{width:min(760px,100%)}
+ .corrpanel{width:min(920px,100%)}
  table.corr{border-collapse:collapse;width:100%;font-size:.9em}
  table.corr th{font-weight:normal;color:#544273;background:rgba(120,166,199,.12);padding:8px 10px;text-align:center;border-bottom:1px dashed #cbd5e1}
  table.corr th:first-child,table.corr td:first-child{text-align:left}
@@ -392,6 +392,7 @@ const LT_H=['Форс-мажор','Согласование','Поставщик
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nf=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1});
+const rub=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
 const rnd=x=>Math.sign(x)*Math.round(Math.abs(x));
 const pad=n=>String(n).padStart(2,'0');
 const localISO=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
@@ -463,7 +464,7 @@ const MAXW=addD(keyOfMonday(new Date()),7);
 let WLT={},LT_SRC='',LINES=new Map(),PREV=new Map(),SUP={},NEEDS={},NORD={},MONTH_REQ={},MONTH_W={},MWEEKS=[],MODEL=[],DEBT={},FACT_OK=true;
 // корректировка потребности месяца (09.12.2026; 14.12.2026 — работает и на закрытом месяце): NEED_CTX / NEED_SET — контекст и настройки
 // потребности (need_calc.js), CORR — позиции для формы «артикул · было · стало · разница» (см. correctionModel)
-let NEED_CTX=null,NEED_SET=null,CORR=[];
+let NEED_CTX=null,NEED_SET=null,CORR=[],COST={};
 
 async function go(){
   if(!await BA_AUTH.login(SUPABASE_URL,HD))return;
@@ -476,12 +477,15 @@ async function init(){
   try{ await loadBase(); await loadWeek(); }catch(e){ document.getElementById('err').textContent='Ошибка загрузки: '+e.message; }
 }
 async function loadBase(){
-  const [pr,dm,lt,wk]=await Promise.all([
+  const [pr,dm,lt,wk,cp]=await Promise.all([
     getAll('/rest/v1/products?select=product_id,offer_id,name,supplier,box_qty,boxes_per_pallet,archived,type_id:raw->>type_id,sku:raw->>sku&order=product_id'),
     getAll('/rest/v1/cluster_demand?select=product_id,cluster,ads_cluster,available,transit,days_without_sales,updated_at&order=product_id,cluster'),
     getAll('/rest/v1/cluster_lead_times?select=*&order=cluster'),
-    getAll('/rest/v1/purchase_weeks?select=*&order=week')
+    getAll('/rest/v1/purchase_weeks?select=*&order=week'),
+    // себестоимость для рублей в «Корректировке потребности» (14.12.2026): последняя цена товара, как на странице потребности
+    getAll('/rest/v1/product_prices?select=product_id,cost,created_at&order=created_at.desc')
   ]);
+  COST={}; cp.forEach(c=>{ if(!(c.product_id in COST)) COST[c.product_id]=Number(c.cost); });
   const thisMon=keyOfMonday(new Date()); BEST_W=[5,4,3,2,1].map(i=>addD(thisMon,-7*i));
   // 14.12.2026: «лучшая неделя» убрана — храним только недельные суммы (b.all): они нужны смеси и «последней неделе»
   BEST={}; (await getAll(`/rest/v1/sales_plan_weeks?select=product_id,week,fact&metric=eq.qty&week=in.(${BEST_W.join(',')})&order=product_id,week`)).forEach(r=>{
@@ -919,14 +923,15 @@ function correctionModel(){
   // темп будущих дней — та же смесь 50/30/20, что и в автовыборе (решение владельца 14.12.2026): недельная сумма ÷ 7
   const cut=addD(localISO(new Date()),-1), factAvg=id=>weekQ(BEST[id],'auto')/7;
   const hyb={cut,actual:(id,d)=>{const o=SALESD[id];return o?(o[d]||0):0;},factAvg};
-  const model=needBuild({...NEED_CTX,set:NEED_SET,cost:{},live:true,hyb});
+  const model=needBuild({...NEED_CTX,set:NEED_SET,cost:COST,live:true,hyb});
   CORR=model.filter(mp=>{
     if(mp.nobox) return false;
     const was=NEEDS[mp.product_id]; if(was==null) return false;             // нет согласованной потребности — сравнивать не с чем
     const became=mp.calc||0, d=was>0?Math.abs(became-was)/was:(became>0?Infinity:0);
     return d>0.10;                                                          // прогнозная потребность расходится с согласованной больше 10%
   }).map(mp=>{const was=NEEDS[mp.product_id], became=mp.calc||0, pr=PROD.find(x=>x.product_id===mp.product_id);
-    return {offer_id:mp.offer_id,name:mp.name,grp:pr?pr.grp:'',was,became,diff:became-was,dev:was>0?Math.abs(became-was)/was:Infinity};})
+    const bc=mp.cost==null?null:Number(mp.cost)*(Number(mp.box_qty)||0);    // стоимость короба, ₽ (последняя цена товара)
+    return {offer_id:mp.offer_id,name:mp.name,grp:pr?pr.grp:'',was,became,diff:became-was,boxR:bc,rub:bc==null?null:(became-was)*bc,dev:was>0?Math.abs(became-was)/was:Infinity};})
     .sort((a,b)=>b.diff-a.diff||a.offer_id.localeCompare(b.offer_id));
   return CORR;
 }
@@ -962,18 +967,20 @@ function corrTree(){
   });
   return out.sort((a,b)=>abs(b)-abs(a)||a.label.localeCompare(b.label,'ru'));
 }
+const sumRub=it=>{const k=it.filter(c=>c.rub!=null);return k.length?S(k,c=>c.rub):null;};
+const rubCell=r=>`<td class="n ${r==null?'':r>0?'bad':r<0?'ok':''}">${r==null?'—':(r>0?'+':'')+rub.format(r)}</td>`;
 function corrNode(n,dp){
   const gi=CORR_KEYS.push(n.key)-1, lf=!n.kids;
   const w=S(n.items,c=>c.was), b=S(n.items,c=>c.became), d=b-w, cls=d>0?'bad':d<0?'ok':'';
   const on=lf||CORR_OPEN.has(n.key);
   return `<tr class="${lf?'item':'grp'}"${lf?'':` onclick="corrToggleNode(${gi})" title="Щелчок — раскрыть / свернуть"`}>`
     +`<td style="padding-left:${3+dp*16}px">${lf?'':(on?'▾ ':'▸ ')}${esc(n.label)}${lf?'':` <span class="mute">(${n.items.length})</span>`}</td>`
-    +`<td class="n">${nf.format(w)}</td><td class="n">${nf.format(b)}</td><td class="n ${cls}">${(d>0?'+':'')+nf.format(d)}</td></tr>`
+    +`<td class="n">${nf.format(w)}</td><td class="n">${nf.format(b)}</td><td class="n ${cls}">${(d>0?'+':'')+nf.format(d)}</td>${rubCell(sumRub(n.items))}</tr>`
     +(on&&n.kids?n.kids.map(k=>corrNode(k,dp+1)).join(''):'');
 }
 function corrRow(c){
   const cls=c.diff>0?'bad':c.diff<0?'ok':'';
-  return `<tr class="item"><td>${esc(c.offer_id)}</td><td class="n">${nf.format(c.was)}</td><td class="n">${nf.format(c.became)}</td><td class="n ${cls}">${(c.diff>0?'+':'')+nf.format(c.diff)}</td></tr>`;
+  return `<tr class="item"><td>${esc(c.offer_id)}</td><td class="n">${nf.format(c.was)}</td><td class="n">${nf.format(c.became)}</td><td class="n ${cls}">${(c.diff>0?'+':'')+nf.format(c.diff)}</td>${rubCell(c.rub)}</tr>`;
 }
 function renderCorr(){
   const body=document.getElementById('corrBody');
@@ -981,8 +988,8 @@ function renderCorr(){
   const tog=`<div class="bmode"><button class="btn2 ${CORR_GRP?'on':''}" onclick="corrToggle('grp')">Группа</button><button class="btn2 ${CORR_GRP?'':'on'}" onclick="corrToggle('prod')">Товар</button></div>`;
   CORR_KEYS=[];
   const rows=CORR_GRP?corrTree().map(n=>corrNode(n,0)).join(''):CORR.slice().sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)||a.offer_id.localeCompare(b.offer_id)).map(corrRow).join('');
-  body.innerHTML=tog+`<table class="corr"><colgroup><col style="width:40%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup>`
-    +`<thead><tr><th>${CORR_GRP?'Категория / группа / артикул':'Артикул'}</th><th class="n">Согласовано, кор.</th><th class="n">Прогноз, кор.</th><th class="n">Разница, кор.</th></tr></thead><tbody>${rows}</tbody></table>`;
+  body.innerHTML=tog+`<table class="corr"><colgroup><col style="width:36%"><col style="width:16%"><col style="width:16%"><col style="width:16%"><col style="width:16%"></colgroup>`
+    +`<thead><tr><th>${CORR_GRP?'Категория / группа / артикул':'Артикул'}</th><th class="n">Согласовано, кор.</th><th class="n">Прогноз, кор.</th><th class="n">Разница, кор.</th><th class="n">Разница, ₽</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 function openCorr(){
   renderCorr();
@@ -993,7 +1000,7 @@ function openCorr(){
 function exportCorr(){
   if(!window.XLSX){ document.getElementById('err').textContent='Не загрузилась библиотека Excel — обновите страницу'; return; }
   if(!CORR.length) return;
-  const ws=XLSX.utils.aoa_to_sheet([['Группа','Артикул','Согласовано','Прогноз','Разница'],...CORR.map(c=>[c.grp||'',c.offer_id,c.was,c.became,c.diff])]);
+  const ws=XLSX.utils.aoa_to_sheet([['Группа','Артикул','Согласовано','Прогноз','Разница','Разница, ₽'],...CORR.map(c=>[c.grp||'',c.offer_id,c.was,c.became,c.diff,c.rub==null?'':Math.round(c.rub)])]);
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Корректировка');
   XLSX.writeFile(wb,`Корректировка_потребности_${ENTITY}_${monthOfWeek(WEEK)}.xlsx`);
 }
