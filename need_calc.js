@@ -81,7 +81,7 @@ function needBuild({prod,dem,demAt,plans,needs,req,set,cost,month,live,hyb}){
     const planIso=(H||P).sum(id,iso.from,nDays)*k, nod=!(adsT>0);
     const parts=nod?[{c:null,sh:1,ads:0,now:cls.reduce((s,c)=>s+(dm[c]?.av||0)+(dm[c]?.tr||0)+(rq[c]||0)*p.box_qty,0),D:Davg}]
       :cls.map(c=>({c,sh:(Number(dm[c]?.ads)||0)/adsT,ads:Number(dm[c]?.ads)||0,now:(dm[c]?.av||0)+(dm[c]?.tr||0)+(rq[c]||0)*p.box_qty,D:lt[c]?needDays(lt[c]):Davg}));
-    const rows=parts.map(x=>{ const S=planIso*x.sh, tEnd=(H||P).sum(id,nAdd(iso.to,1),x.D)*k*x.sh, tSt=(H||P).sum(id,iso.from,x.D)*k*x.sh, sell=H?H.sum(id,iso.from,dts)*x.sh:x.ads*dts;
+    const rows=parts.map(x=>{ const S=planIso*x.sh, tEnd=(H||P).sum(id,nAdd(iso.to,1),x.D)*k*x.sh, tSt=(H||P).sum(id,iso.from,x.D)*k*x.sh, sell=H?hyb.factAvg(id)*x.sh*dts:x.ads*dts;
       const start=dts>0?Math.max(x.now-sell,tSt):x.now, raw=S+tEnd-start; return {...x,S,tEnd,tSt,sell,start,raw,box:Math.max(0,Math.ceil(raw/p.box_qty-1e-9))}; });
     const T=f=>rows.reduce((s,r)=>s+r[f],0), calc=T('box');
     const stock=cls.reduce((s,c)=>s+(dm[c]?.av||0)+(dm[c]?.tr||0),0), reqQty=cls.reduce((s,c)=>s+(rq[c]||0),0)*p.box_qty;
