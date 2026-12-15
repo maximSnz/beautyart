@@ -3472,6 +3472,11 @@ const MKT_COLS={'Название товара':'name','Ссылка на тов
   'Скидка от медианной цены, %':'disc_median_pct','Доля суммы заказов по акциям, %':'promo_share_pct','Дней в акциях':'days_promo','Дней с продвижением':'days_adv',
   'Доля рекламных расходов, %':'drr_pct','Дата создания карточки товара':'card_created'};
 const MKT_TEXT=new Set(['name','link','seller','brand','cat1','cat3','feature','scheme','card_created']),MKT_OF=new Set(['days_no_stock','days_promo','days_adv']);
+// 15.12.2026: Ozon убрал единицы из шапки отчёта и часть метрик отдаёт долей (0,0081 вместо 0,81). Новые названия — отдельно,
+// старые остаются: файлы до 15.12 читаются как раньше. mktColOf → [поле, домножать ли на 100]
+const MKT_COLS_NEW={'Заказано на сумму':'ordered_sum','Динамика':'turnover_dyn','Заказано товаров':'ordered_qty','Средняя цена':'avg_price','Самая низкая цена':'min_price','Доля выкупа':'buyout_pct','Дней без остатков':'days_no_stock','Объем товара,':'volume_l','Показы в поиске и каталоге':'hits_view_search','Посещения карточки товара':'hits_view_pdp','Конверсия из показа в заказ':'conv_view_order','Конверсия из поиска и каталога в корзину':'tocart_search_pct','Конверсия из карточки в корзину':'tocart_pdp_pct','Скидка':'disc_median_pct','Доля суммы заказов по акциям':'promo_share_pct','Дней в акциях':'days_promo','Дней с продвижением':'days_adv','ДРР':'drr_pct'},
+  MKT_NEW_PCT=new Set(['turnover_dyn','conv_view_order','tocart_search_pct','tocart_pdp_pct','disc_median_pct','promo_share_pct']);
+const mktColOf=h=>{const s=String(h??'').trim();if(MKT_COLS[s])return[MKT_COLS[s],false];if(MKT_COLS_NEW[s])return[MKT_COLS_NEW[s],MKT_NEW_PCT.has(MKT_COLS_NEW[s])];return null;};
 async function mktGet(path,base=SUPABASE_URL,hd=HD){let out=[],off=0;
   for(;;){const r=await fetch(`${base}/rest/v1/${path}${path.includes('?')?'&':'?'}limit=1000&offset=${off}`,{headers:hd});
     if(!r.ok){const t=await r.text();const e=new Error(path.split('?')[0]+' HTTP '+r.status);e.noTable=r.status===404||/does not exist|42P01|PGRST205/.test(t);throw e;}
@@ -3693,12 +3698,12 @@ function mktParse(wb,fname){const ws=wb.Sheets[wb.SheetNames[0]],A=XLSX.utils.sh
   if(h<0)throw new Error(fname+': нет строки заголовков «Название товара»');
   const date=mktDate(meta['Дата формирования']),cat=String(meta['Категория 3 уровня']||'').trim();
   if(!date||!cat)throw new Error(fname+': в шапке нет даты формирования или категории 3 уровня');
-  const hdr=A[h].map(x=>String(x??'').trim()),miss=Object.keys(MKT_COLS).filter(c=>!hdr.includes(c));
-  if(miss.length>3)throw new Error(fname+': не тот формат — нет столбцов '+miss.slice(0,4).join(', '));
+  const hdr=A[h].map(x=>String(x??'').trim()),col=hdr.map(mktColOf);
+  if(col.filter(Boolean).length<10)throw new Error(fname+': не тот формат — не распознаны столбцы отчёта');
   const out=new Map();A.slice(h+1).forEach(r=>{const o={report_date:date,category:cat,period:meta['Период отчета']?String(meta['Период отчета']):null};
-    hdr.forEach((c,j)=>{const f=MKT_COLS[c];if(!f)return;const v=r[j];
+    hdr.forEach((c,j)=>{const q=col[j];if(!q)return;const f=q[0],v=r[j];
       if(MKT_OF.has(f)){const m=String(v??'').match(/(\d+)\s*из\s*(\d+)/);o[f]=m?+m[1]:mktNum(v);o[f+'_of']=m?+m[2]:null;}
-      else if(MKT_TEXT.has(f))o[f]=v==null?null:String(v);else o[f]=mktNum(v);});
+      else if(MKT_TEXT.has(f))o[f]=v==null?null:String(v);else{o[f]=mktNum(v);if(q[1]&&o[f]!=null)o[f]=+(o[f]*100).toFixed(4);}});
     const sku=String(o.link||'').match(/product\/(?:[^/]*-)?(\d+)/);if(!sku)return;o.sku=sku[1];delete o.link;o.uploaded_by=BA_AUTH.email()||null;out.set(o.sku,o);});
   return {date,cat,rows:[...out.values()],brand:meta['Бренд']?String(meta['Бренд']).trim():null,ncat:cat.split(';').filter(s=>s.trim()).length};}
 async function mktUpload(inp,pid){const st=document.getElementById('mktUp'),files=[...inp.files];inp.value='';if(!files.length)return;
