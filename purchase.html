@@ -196,7 +196,10 @@
  table.corr tr.grp{cursor:pointer}
  table.corr tr.grp td{background:rgba(120,166,199,.08);font-weight:600}
  table.corr tr.grp:hover td{background:rgba(120,166,199,.14)}
- .corract{display:flex;justify-content:flex-end;margin-top:14px}
+ .corract{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+ /* второй список — «на торможение» (15.12.2026) */
+ .corrStop{margin:22px 0 8px;padding-top:14px;border-top:2px solid rgba(227,61,120,.25)}
+ .corrStop h4{margin:0;font-weight:normal;font-size:1.08em;color:#E33D78}.corrStop .hint{font-size:.85em;color:#94a3b8;margin:4px 0 10px}
  .ssec{margin:6px 0 18px}.ssec h4{margin:0 0 8px;font-weight:normal;font-size:1.08em;color:#544273}.ssec .hint{font-size:.85em;color:#94a3b8;margin:-4px 0 10px}
  .modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
  .mcard{border:2px solid rgba(84,66,115,.15);border-radius:14px;padding:12px 14px;cursor:pointer;transition:border-color .2s,box-shadow .2s,transform .2s;background:#fff}
@@ -332,7 +335,7 @@
     <div class="smodal" id="corrModal" onclick="if(event.target===this)closeCorr()">
       <div class="spanel corrpanel" role="dialog" aria-label="Корректировка потребности месяца">
         <div class="shead"><div><div class="stitle">📋 Корректировка потребности месяца</div><div class="ssub" id="corrSub"></div></div><button class="sx" onclick="closeCorr()" title="Закрыть (Esc)">✕</button></div>
-        <div class="sbody"><div id="corrBody"></div><div class="corract"><button class="btn2" onclick="exportCorr()">⬇ Excel</button></div></div>
+        <div class="sbody"><div id="corrBody"></div><div class="corract"><button class="btn2" id="corrStopBtn" onclick="exportCorr('stop')">⬇ Excel — тормозить</button><button class="btn2" onclick="exportCorr('main')">⬇ Excel</button></div></div>
       </div>
     </div>
 
@@ -464,7 +467,7 @@ const MAXW=addD(keyOfMonday(new Date()),7);
 let WLT={},LT_SRC='',LINES=new Map(),PREV=new Map(),SUP={},NEEDS={},NORD={},MONTH_REQ={},MONTH_W={},MWEEKS=[],MODEL=[],DEBT={},FACT_OK=true;
 // корректировка потребности месяца (09.12.2026; 14.12.2026 — работает и на закрытом месяце): NEED_CTX / NEED_SET — контекст и настройки
 // потребности (need_calc.js), CORR — позиции для формы «артикул · было · стало · разница» (см. correctionModel)
-let NEED_CTX=null,NEED_SET=null,CORR=[],CORR_HIDDEN=0,CORR_UNITS=null,COST={};
+let NEED_CTX=null,NEED_SET=null,CORR=[],CORR_STOP=[],CORR_HIDDEN=0,CORR_UNITS=null,COST={};
 
 async function go(){
   if(!await BA_AUTH.login(SUPABASE_URL,HD))return;
@@ -943,7 +946,7 @@ function corrUnits(){
 // 14.12.2026: условие «факт/план последней недели» убрано — список строится только по расхождению
 // прогнозной потребности с согласованной (решение владельца)
 function correctionModel(){
-  CORR=[]; CORR_HIDDEN=0;
+  CORR=[]; CORR_STOP=[]; CORR_HIDDEN=0;
   if(!NEED_CTX||!NEED_SET) return CORR;
   // темп будущих дней — та же смесь 50/30/20, что и в автовыборе (решение владельца 14.12.2026): недельная сумма ÷ 7
   const cut=addD(localISO(new Date()),-1), factAvg=id=>weekQ(BEST[id],'auto')/7;
@@ -960,10 +963,12 @@ function correctionModel(){
     const uk=corrUnitKey(mp.offer_id)||('p:'+mp.product_id), u=U[uk];       // единица: группа перчаток (модель + цвет) или товар
     const pct=u&&u.revn>0?u.mar/u.revn*100:null, marBox=u&&u.qty>0?u.mar/u.qty*(Number(mp.box_qty)||0):null;
     return {offer_id:mp.offer_id,name:mp.name,grp:pr?pr.grp:'',uk,was,became,diff:became-was,boxR:bc,rub:bc==null?null:(became-was)*bc,dev:was>0?Math.abs(became-was)/was:Infinity,pct,mar:marBox==null?null:(became-was)*marBox};});
-  // 15.12.2026: разница > 0 (нужно больше согласованного) и маржинальность < 7% — в список не берём (сверхплан туда не вкладываем);
+  // 15.12.2026: разница > 0 (нужно больше согласованного) и маржинальность < 7% — сверхплан туда не вкладываем («тормозим»);
   // маржинальность — по единице: перчатки считаются группой (модель + цвет), остальное — товаром
-  CORR=all.filter(c=>!(c.diff>0&&c.pct!=null&&c.pct<CORR_MAR_MIN)).sort((a,b)=>b.diff-a.diff||a.offer_id.localeCompare(b.offer_id));
-  CORR_HIDDEN=all.length-CORR.length;
+  const bad=c=>c.diff>0&&c.pct!=null&&c.pct<CORR_MAR_MIN, srt=(a,b)=>b.diff-a.diff||a.offer_id.localeCompare(b.offer_id);
+  CORR=all.filter(c=>!bad(c)).sort(srt);
+  CORR_STOP=all.filter(bad).sort(srt);   // 15.12.2026: второй список — «на торможение» (сверхплан в низкомаржинальные)
+  CORR_HIDDEN=CORR_STOP.length;
   return CORR;
 }
 function closeCorr(){ document.getElementById('corrModal').classList.remove('on'); document.getElementById('setModal').classList.add('on'); }
@@ -982,19 +987,19 @@ function gloveFamily(offer){
   return null;
 }
 // дерево позиций: категория → группа перчаток (от 2 размеров) → артикул; узлы — по убыванию |разницы|
-function corrTree(){
-  const abs=n=>S(n.items,c=>Math.abs(c.diff)), mk=(key,label,items,kids)=>({key,label,items,kids}), leaf=c=>mk('p:'+c.offer_id,c.offer_id,[c],null);
+function corrTree(list,pfx){
+  const abs=n=>S(n.items,c=>Math.abs(c.diff)), mk=(key,label,items,kids)=>({key,label,items,kids}), leaf=c=>mk(pfx+'p:'+c.offer_id,c.offer_id,[c],null);
   const cats=new Map();
-  CORR.forEach(c=>{ const g=c.grp||'Без группы'; if(!cats.has(g))cats.set(g,[]); cats.get(g).push(c); });
+  list.forEach(c=>{ const g=c.grp||'Без группы'; if(!cats.has(g))cats.set(g,[]); cats.get(g).push(c); });
   const out=[];
   cats.forEach((items,cat)=>{
     const fam=new Map(), flat=[];
     items.forEach(c=>{ const f=gloveFamily(c.offer_id); if(!f){flat.push(c);return;} if(!fam.has(f))fam.set(f,[]); fam.get(f).push(c); });
     const kids=flat.map(leaf);
     fam.forEach((fm,f)=>{ if(fm.length<2){ kids.push(leaf(fm[0])); return; }
-      kids.push(mk('f:'+f,`${f}-* (${fm.length} разм.)`,fm,fm.slice().sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)||a.offer_id.localeCompare(b.offer_id)).map(leaf))); });
+      kids.push(mk(pfx+'f:'+f,`${f}-* (${fm.length} разм.)`,fm,fm.slice().sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)||a.offer_id.localeCompare(b.offer_id)).map(leaf))); });
     kids.sort((a,b)=>abs(b)-abs(a)||a.label.localeCompare(b.label,'ru'));
-    out.push(mk('c:'+cat,cat,items,kids));
+    out.push(mk(pfx+'c:'+cat,cat,items,kids));
   });
   return out.sort((a,b)=>abs(b)-abs(a)||a.label.localeCompare(b.label,'ru'));
 }
@@ -1020,27 +1025,37 @@ function corrRow(c){
   const cls=c.diff>0?'bad':c.diff<0?'ok':'';
   return `<tr class="item"><td>${esc(c.offer_id)}</td><td class="n">${nf.format(c.was)}</td><td class="n">${nf.format(c.became)}</td><td class="n ${cls}">${(c.diff>0?'+':'')+nf.format(c.diff)}</td>${rubCell(c.rub)}${marCell(c.mar)}${pctCell(c.pct)}</tr>`;
 }
+// одна таблица корректировки; pfx — префикс ключей узлов (у «тормозить» свой, чтобы сворачивание не пересекалось)
+function corrTableHtml(list,pfx){
+  const rows=CORR_GRP?corrTree(list,pfx).map(n=>corrNode(n,0)).join('')
+    :list.slice().sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)||a.offer_id.localeCompare(b.offer_id)).map(corrRow).join('');
+  return `<table class="corr"><colgroup><col style="width:26%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.35%"></colgroup>`
+    +`<thead><tr><th>${CORR_GRP?'Категория / группа / артикул':'Артикул'}</th><th class="n">Согласовано, кор.</th><th class="n">Прогноз, кор.</th><th class="n">Разница, кор.</th><th class="n" title="Разница в коробах × себестоимость короба (product_prices)">Разница, ₽</th><th class="n" title="Маржа с разницы: разница × шт/кор × маржа на единицу (недельные факты CF)">Маржа, ₽</th><th class="n" title="Маржинальность единицы: перчатки — группа модель+цвет, остальное — товар; средняя за неделю по CF (Σмаржа÷ΣGMV). Ниже 7% — сверхплан не берём.">Маржинальность, %</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
 function renderCorr(){
   const body=document.getElementById('corrBody');
-  if(!CORR.length){ body.innerHTML='<div class="mute">Нет позиций для корректировки.</div>'; return; }
+  if(!CORR.length&&!CORR_STOP.length){ body.innerHTML='<div class="mute">Нет позиций для корректировки.</div>'; return; }
   const tog=`<div class="bmode"><button class="btn2 ${CORR_GRP?'on':''}" onclick="corrToggle('grp')">Группа</button><button class="btn2 ${CORR_GRP?'':'on'}" onclick="corrToggle('prod')">Товар</button></div>`;
   CORR_KEYS=[];
-  const rows=CORR_GRP?corrTree().map(n=>corrNode(n,0)).join(''):CORR.slice().sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)||a.offer_id.localeCompare(b.offer_id)).map(corrRow).join('');
-  body.innerHTML=tog+`<table class="corr"><colgroup><col style="width:26%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.35%"></colgroup>`
-    +`<thead><tr><th>${CORR_GRP?'Категория / группа / артикул':'Артикул'}</th><th class="n">Согласовано, кор.</th><th class="n">Прогноз, кор.</th><th class="n">Разница, кор.</th><th class="n" title="Разница в коробах × себестоимость короба (product_prices)">Разница, ₽</th><th class="n" title="Маржа с разницы: разница × шт/кор × маржа на единицу (недельные факты CF)">Маржа, ₽</th><th class="n" title="Маржинальность единицы: перчатки — группа модель+цвет, остальное — товар; средняя за неделю по CF (Σмаржа÷ΣGMV). Ниже 7% — сверхплан не берём.">Маржинальность, %</th></tr></thead><tbody>${rows}</tbody></table>`;
+  let h=tog;
+  if(CORR.length) h+=corrTableHtml(CORR,'');
+  if(CORR_STOP.length) h+=`<div class="corrStop"><h4>🚫 На торможение (${CORR_STOP.length})</h4><div class="hint">Нужен сверхплан (разница > 0), но маржинальность ниже ${CORR_MAR_MIN}% — сверх плана в эти позиции не вкладываем.</div></div>`+corrTableHtml(CORR_STOP,'s:');
+  body.innerHTML=h;
 }
 function openCorr(){
   renderCorr();
-  document.getElementById('corrSub').textContent=CORR.length?`${ymLbl(monthOfWeek(WEEK))} · ${CORR.length} поз. · в коробах`:'';
+  document.getElementById('corrSub').textContent=(CORR.length||CORR_STOP.length)?`${ymLbl(monthOfWeek(WEEK))} · ${CORR.length} поз.${CORR_STOP.length?` + ${CORR_STOP.length} на торможение`:''} · в коробах`:'';
+  const sb=document.getElementById('corrStopBtn'); if(sb) sb.style.display=CORR_STOP.length?'':'none';
   document.getElementById('setModal').classList.remove('on');
   document.getElementById('corrModal').classList.add('on');
 }
-function exportCorr(){
+function exportCorr(which){
   if(!window.XLSX){ document.getElementById('err').textContent='Не загрузилась библиотека Excel — обновите страницу'; return; }
-  if(!CORR.length) return;
-  const ws=XLSX.utils.aoa_to_sheet([['Группа','Артикул','Согласовано','Прогноз','Разница','Разница, ₽','Маржа, ₽','Маржинальность, %'],...CORR.map(c=>[c.grp||'',c.offer_id,c.was,c.became,c.diff,c.rub==null?'':Math.round(c.rub),c.mar==null?'':Math.round(c.mar),c.pct==null?'':Math.round(c.pct*10)/10])]);
-  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Корректировка');
-  XLSX.writeFile(wb,`Корректировка_потребности_${ENTITY}_${monthOfWeek(WEEK)}.xlsx`);
+  const stop=which==='stop', list=stop?CORR_STOP:CORR;
+  if(!list.length) return;
+  const ws=XLSX.utils.aoa_to_sheet([['Группа','Артикул','Согласовано','Прогноз','Разница','Разница, ₽','Маржа, ₽','Маржинальность, %'],...list.map(c=>[c.grp||'',c.offer_id,c.was,c.became,c.diff,c.rub==null?'':Math.round(c.rub),c.mar==null?'':Math.round(c.mar),c.pct==null?'':Math.round(c.pct*10)/10])]);
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,stop?'Тормозить':'Корректировка');
+  XLSX.writeFile(wb,`Корректировка_потребности_${ENTITY}_${monthOfWeek(WEEK)}${stop?'_тормозить':''}.xlsx`);
 }
 // карточка-подсказка ячеек таблицы заявки; ячейка без своей подсказки показывает title
 function ptipHtml(o){return `${o.t!=null?`<div>${esc(o.t)}</div>`:''}${o.h!=null?`<div class="h">${esc(o.h)}</div>`:''}${o.rows?`<table>${o.rows.map(r=>{if(!r) return '<tr class="gap"><td colspan="2"></td></tr>'; const [l,v,c,big]=r; return `<tr class="${[big?'big':'',c==='G'?'rg':''].join(' ').trim()}"><td>${esc(l).replace(/^ {2}/,'&nbsp;&nbsp;&nbsp;')}</td><td class="v ${c&&c!=='G'?c:''}">${esc(String(v))}</td></tr>`;}).join('')}</table>`:''}${o.m?`<div class="m">${esc(o.m)}</div>`:''}`;}
