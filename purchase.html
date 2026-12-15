@@ -653,8 +653,14 @@ function render(){
 function renderCards(){
   const v=vis(true), // «Только отклонения» — только для обработки таблицы, на итоги не влияет
     q=S(v,reqOf), b=S(v,buyOf), ag=S(v,p=>p.ag), has=v.some(p=>p.ag!=null);
+  // суммарные паллеты заявки (15.12.2026): как в карте паллет — на шагах «Распределение» и «Закрыта» берём распределённое,
+  // иначе заявленное; товары без «на паллете» в расчёт не входят
+  const stC=ST(), useDist=stC==='distribution'||stC==='closed';
+  let pal=0;
+  v.forEach(p=>{ if(!(p.boxes_per_pallet>0)) return; p.rows.forEach(r=>{ const k=useDist?(r.dist||0):r.req; if(k) pal+=k/p.boxes_per_pallet; }); });
+  const palSub=pal>0?`${nf.format(Math.round(pal*10)/10)} паллет`:'—';
   CTIPS=[]; ptipOn(document.getElementById('cards'),'.card[data-ct]',el=>CTIPS[+el.dataset.ct]);
-  document.getElementById('cards').innerHTML=[['Заявлено, кор.',nf.format(q)],['Согласовано, кор.',has?nf.format(ag):'—',has&&b?Math.round(ag/b*100)+'% к закупке ('+nf.format(b)+' кор.)':'вносит закупщик в сводной заявке'],...(()=>{const x=pctSum(v);const p1=x.nN>0?Math.round(x.nF/x.nN*100):null,p2=x.nO>0?Math.round(x.nF/x.nO*100):null;const nv=x.nN>0?needDisp(x.nF,x.nN)+(p2!=null&&Math.abs(p1-p2)>10?' <span class="dim">/ '+needDisp(x.nF,x.nO)+'</span>':''):'—';return [['Потребность месяца',nv,x.nN>0?'заказано '+nf.format(x.nF)+' из '+nf.format(x.nN)+' кор.':'',x.nN>0?(()=>{const hn=v.filter(hasNeed);return needTip(x.nN,x.nF,w=>S(hn,p=>MONTH_W[p.product_id]?.[w]||0),S(hn,p=>reqOf(p)));})():null],['План продаж месяца',x.pN>0&&ISO?.end?planHtml(x.pF,x.pT,x.pN):'—',x.pN>0?'заказы '+nf.format(Math.round(x.pF))+' из '+nf.format(Math.round(x.pN))+' шт':'',x.pN>0&&ISO?.end?planTip(v.filter(hasPlan)):null]];})()]
+  document.getElementById('cards').innerHTML=[['Заявлено, кор.',nf.format(q),palSub],['Согласовано, кор.',has?nf.format(ag):'—',has&&b?Math.round(ag/b*100)+'% к закупке ('+nf.format(b)+' кор.)':'вносит закупщик в сводной заявке'],...(()=>{const x=pctSum(v);const p1=x.nN>0?Math.round(x.nF/x.nN*100):null,p2=x.nO>0?Math.round(x.nF/x.nO*100):null;const nv=x.nN>0?needDisp(x.nF,x.nN)+(p2!=null&&Math.abs(p1-p2)>10?' <span class="dim">/ '+needDisp(x.nF,x.nO)+'</span>':''):'—';return [['Потребность месяца',nv,x.nN>0?'заказано '+nf.format(x.nF)+' из '+nf.format(x.nN)+' кор.':'',x.nN>0?(()=>{const hn=v.filter(hasNeed);return needTip(x.nN,x.nF,w=>S(hn,p=>MONTH_W[p.product_id]?.[w]||0),S(hn,p=>reqOf(p)));})():null],['План продаж месяца',x.pN>0&&ISO?.end?planHtml(x.pF,x.pT,x.pN):'—',x.pN>0?'заказы '+nf.format(Math.round(x.pF))+' из '+nf.format(Math.round(x.pN))+' шт':'',x.pN>0&&ISO?.end?planTip(v.filter(hasPlan)):null]];})()]
     .map(([l,x,sub,ct])=>`<div class="card"${ct?` data-ct="${CTIPS.push(ct)-1}"`:''}><div class="l">${l}</div><div class="v">${x}</div>${sub?`<div class="l">${sub}</div>`:''}</div>`).join('');
 }
 // окно «Настройки расчёта» (17.11.2026, решение владельца): 1) вариант спроса — карточки с расчётом недели по каждому варианту;
