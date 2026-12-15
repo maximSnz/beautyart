@@ -924,17 +924,21 @@ function grpPct(g){const x=pctSum(g);return (x.nN>0?` · потребность 
 // и видно, как текущий темп расходится с ней (раньше на закрытом месяце таблица не строилась вовсе).
 const lwPlanDay=p=>{const w=BEST_W[4];let s=0;for(let i=0;i<7;i++) s+=pDay(p.product_id,addD(w,i));return s/7;};
 const lwFactDay=p=>((BEST[p.product_id]?.all?.[BEST_W[4]])||0)/7;
-// Маржинальность товара и маржа на короб (15.12.2026, решение владельца) — из недельных фактов CF (sales_plan_weeks: mar/revn/qty),
-// те же недели и веса, что у темпа (AUTO_W, смесь 50/30/20): маржинальность = Σmar÷Σrevn, маржа на короб = Σmar÷Σшт × «в коробе».
-// Недельные факты маржи у товара в списке есть не всегда (нет продаж) — тогда и маржинальность, и маржа = «—».
+// Единица фильтра маржинальности (15.12.2026, решение владельца): перчатки — модель + цвет (gloveFamily, все размеры вместе),
+// остальное — сам товар. Маржинальность единицы = Σmar÷Σrevn, маржа на единицу = Σmar÷Σшт — из недельных фактов CF
+// (sales_plan_weeks: mar/revn/qty), те же недели и веса, что у темпа (AUTO_W, смесь 50/30/20). Нет недельных фактов маржи — «—».
 const CORR_MAR_MIN=7;   // маржинальность ниже 7% — сверхплан туда не вкладываем (решение владельца 15.12.2026)
-function marOf(p){
-  const b=BEST[p.product_id]; if(!b||!b.mar) return {pct:null,box:null};
-  let m=0,v=0,q=0,ok=false;
-  AUTO_W.forEach((w,i)=>{ const wk=BEST_W[4-i], mi=b.mar?.[wk], vi=b.revn?.[wk];
-    if(mi!=null&&vi!=null){ m+=w*mi; v+=w*vi; q+=w*(b.all?.[wk]||0); ok=true; } });
-  if(!ok||!(v>0)) return {pct:null,box:null};
-  return {pct:m/v*100, box:q>0?m/q*(Number(p.box_qty)||0):null};
+const corrUnitKey=offer=>gloveFamily(offer)||null;   // ключ единицы: группа перчаток (модель + цвет) или null — тогда товар
+function corrUnits(){
+  const U={};
+  PROD.forEach(p=>{ const b=BEST[p.product_id]; if(!b) return;
+    let m=0,v=0,q=0,ok=false;
+    AUTO_W.forEach((w,i)=>{ const wk=BEST_W[4-i], mi=b.mar?.[wk], vi=b.revn?.[wk];
+      if(mi!=null&&vi!=null){ m+=w*mi; v+=w*vi; q+=w*(b.all?.[wk]||0); ok=true; } });
+    if(!ok) return;
+    const k=corrUnitKey(p.offer_id)||('p:'+p.product_id);
+    const u=U[k]||(U[k]={mar:0,revn:0,qty:0}); u.mar+=m; u.revn+=v; u.qty+=q; });
+  return U;
 }
 // 14.12.2026: условие «факт/план последней недели» убрано — список строится только по расхождению
 // прогнозной потребности с согласованной (решение владельца)
@@ -945,6 +949,7 @@ function correctionModel(){
   const cut=addD(localISO(new Date()),-1), factAvg=id=>weekQ(BEST[id],'auto')/7;
   const hyb={cut,actual:(id,d)=>{const o=SALESD[id];return o?(o[d]||0):0;},factAvg};
   const model=needBuild({...NEED_CTX,set:NEED_SET,cost:COST,live:true,hyb});
+  const U=corrUnits();                                                      // маржинальность и маржа на единицу (группа перчаток / товар)
   const all=model.filter(mp=>{
     if(mp.nobox) return false;
     const was=NEEDS[mp.product_id]; if(was==null) return false;             // нет согласованной потребности — сравнивать не с чем
@@ -952,9 +957,11 @@ function correctionModel(){
     return d>0.10;                                                          // прогнозная потребность расходится с согласованной больше 10%
   }).map(mp=>{const was=NEEDS[mp.product_id], became=mp.calc||0, pr=PROD.find(x=>x.product_id===mp.product_id);
     const bc=mp.cost==null?null:Number(mp.cost)*(Number(mp.box_qty)||0);    // стоимость короба, ₽ (последняя цена товара)
-    const mo=marOf(mp);                                                     // маржинальность, % и маржа на короб, ₽ (недельные факты CF)
-    return {offer_id:mp.offer_id,name:mp.name,grp:pr?pr.grp:'',was,became,diff:became-was,boxR:bc,rub:bc==null?null:(became-was)*bc,dev:was>0?Math.abs(became-was)/was:Infinity,pct:mo.pct,mar:mo.box==null?null:(became-was)*mo.box};});
-  // 15.12.2026: разница > 0 (нужно больше согласованного) и маржинальность < 7% — в список не берём (сверхплан туда не вкладываем)
+    const u=U[corrUnitKey(mp.offer_id)||('p:'+mp.product_id)];              // единица фильтра: группа перчаток (модель + цвет) или товар
+    const pct=u&&u.revn>0?u.mar/u.revn*100:null, marBox=u&&u.qty>0?u.mar/u.qty*(Number(mp.box_qty)||0):null;
+    return {offer_id:mp.offer_id,name:mp.name,grp:pr?pr.grp:'',was,became,diff:became-was,boxR:bc,rub:bc==null?null:(became-was)*bc,dev:was>0?Math.abs(became-was)/was:Infinity,pct,mar:marBox==null?null:(became-was)*marBox};});
+  // 15.12.2026: разница > 0 (нужно больше согласованного) и маржинальность < 7% — в список не берём (сверхплан туда не вкладываем);
+  // маржинальность — по единице: перчатки считаются группой (модель + цвет), остальное — товаром
   CORR=all.filter(c=>!(c.diff>0&&c.pct!=null&&c.pct<CORR_MAR_MIN)).sort((a,b)=>b.diff-a.diff||a.offer_id.localeCompare(b.offer_id));
   CORR_HIDDEN=all.length-CORR.length;
   return CORR;
