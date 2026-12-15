@@ -464,7 +464,7 @@ const MAXW=addD(keyOfMonday(new Date()),7);
 let WLT={},LT_SRC='',LINES=new Map(),PREV=new Map(),SUP={},NEEDS={},NORD={},MONTH_REQ={},MONTH_W={},MWEEKS=[],MODEL=[],DEBT={},FACT_OK=true;
 // корректировка потребности месяца (09.12.2026; 14.12.2026 — работает и на закрытом месяце): NEED_CTX / NEED_SET — контекст и настройки
 // потребности (need_calc.js), CORR — позиции для формы «артикул · было · стало · разница» (см. correctionModel)
-let NEED_CTX=null,NEED_SET=null,CORR=[],CORR_HIDDEN=0,COST={};
+let NEED_CTX=null,NEED_SET=null,CORR=[],CORR_HIDDEN=0,CORR_UNITS=null,COST={};
 
 async function go(){
   if(!await BA_AUTH.login(SUPABASE_URL,HD))return;
@@ -949,7 +949,7 @@ function correctionModel(){
   const cut=addD(localISO(new Date()),-1), factAvg=id=>weekQ(BEST[id],'auto')/7;
   const hyb={cut,actual:(id,d)=>{const o=SALESD[id];return o?(o[d]||0):0;},factAvg};
   const model=needBuild({...NEED_CTX,set:NEED_SET,cost:COST,live:true,hyb});
-  const U=corrUnits();                                                      // маржинальность и маржа на единицу (группа перчаток / товар)
+  const U=corrUnits(); CORR_UNITS=U;                                        // маржинальность и маржа на единицу (группа перчаток / товар)
   const all=model.filter(mp=>{
     if(mp.nobox) return false;
     const was=NEEDS[mp.product_id]; if(was==null) return false;             // нет согласованной потребности — сравнивать не с чем
@@ -957,9 +957,9 @@ function correctionModel(){
     return d>0.10;                                                          // прогнозная потребность расходится с согласованной больше 10%
   }).map(mp=>{const was=NEEDS[mp.product_id], became=mp.calc||0, pr=PROD.find(x=>x.product_id===mp.product_id);
     const bc=mp.cost==null?null:Number(mp.cost)*(Number(mp.box_qty)||0);    // стоимость короба, ₽ (последняя цена товара)
-    const u=U[corrUnitKey(mp.offer_id)||('p:'+mp.product_id)];              // единица фильтра: группа перчаток (модель + цвет) или товар
+    const uk=corrUnitKey(mp.offer_id)||('p:'+mp.product_id), u=U[uk];       // единица: группа перчаток (модель + цвет) или товар
     const pct=u&&u.revn>0?u.mar/u.revn*100:null, marBox=u&&u.qty>0?u.mar/u.qty*(Number(mp.box_qty)||0):null;
-    return {offer_id:mp.offer_id,name:mp.name,grp:pr?pr.grp:'',was,became,diff:became-was,boxR:bc,rub:bc==null?null:(became-was)*bc,dev:was>0?Math.abs(became-was)/was:Infinity,pct,mar:marBox==null?null:(became-was)*marBox};});
+    return {offer_id:mp.offer_id,name:mp.name,grp:pr?pr.grp:'',uk,was,became,diff:became-was,boxR:bc,rub:bc==null?null:(became-was)*bc,dev:was>0?Math.abs(became-was)/was:Infinity,pct,mar:marBox==null?null:(became-was)*marBox};});
   // 15.12.2026: разница > 0 (нужно больше согласованного) и маржинальность < 7% — в список не берём (сверхплан туда не вкладываем);
   // маржинальность — по единице: перчатки считаются группой (модель + цвет), остальное — товаром
   CORR=all.filter(c=>!(c.diff>0&&c.pct!=null&&c.pct<CORR_MAR_MIN)).sort((a,b)=>b.diff-a.diff||a.offer_id.localeCompare(b.offer_id));
@@ -1001,20 +1001,24 @@ function corrTree(){
 const sumRub=it=>{const k=it.filter(c=>c.rub!=null);return k.length?S(k,c=>c.rub):null;};
 const sumMar=it=>{const k=it.filter(c=>c.mar!=null);return k.length?S(k,c=>c.mar):null;};
 const rubCell=r=>`<td class="n ${r==null?'':r>0?'bad':r<0?'ok':''}">${r==null?'—':(r>0?'+':'')+rub.format(r)}</td>`;
-// маржа, ₽ (15.12.2026): с разницы (сверхплан — плюс, экономия — минус); зелёный — прибыль, розовый — потеря; в подсказке — маржинальность товара, %
-const marCell=(r,pct)=>`<td class="n ${r==null?'':r>0?'ok':'bad'}"${r!=null&&pct!=null?` title="Маржинальность ${nf.format(pct)}%"`:''}>${r==null?'—':(r>0?'+':'')+rub.format(r)}</td>`;
+// маржа, ₽ (15.12.2026): с разницы (сверхплан — плюс, экономия — минус); зелёный — прибыль, розовый — потеря
+const marCell=r=>`<td class="n ${r==null?'':r>0?'ok':'bad'}">${r==null?'—':(r>0?'+':'')+rub.format(r)}</td>`;
+// маржинальность единицы, % (15.12.2026): средняя за неделю по CF; ниже 7% — розовым (сверхплан туда не вкладываем)
+const pctCell=p=>`<td class="n ${p!=null&&p<CORR_MAR_MIN?'bad':''}">${p==null?'—':nf.format(p)+'%'}</td>`;
+// маржинальность узла — по его единицам (каждая один раз): Σmar÷Σrevn
+const nodePct=items=>{ const ks=[...new Set(items.map(c=>c.uk))]; let m=0,v=0; ks.forEach(k=>{ const u=CORR_UNITS[k]; if(u){ m+=u.mar; v+=u.revn; } }); return v>0?m/v*100:null; };
 function corrNode(n,dp){
   const gi=CORR_KEYS.push(n.key)-1, lf=!n.kids;
   const w=S(n.items,c=>c.was), b=S(n.items,c=>c.became), d=b-w, cls=d>0?'bad':d<0?'ok':'';
   const on=lf||CORR_OPEN.has(n.key);
   return `<tr class="${lf?'item':'grp'}"${lf?'':` onclick="corrToggleNode(${gi})" title="Щелчок — раскрыть / свернуть"`}>`
     +`<td style="padding-left:${3+dp*16}px">${lf?'':(on?'▾ ':'▸ ')}${esc(n.label)}${lf?'':` <span class="mute">(${n.items.length})</span>`}</td>`
-    +`<td class="n">${nf.format(w)}</td><td class="n">${nf.format(b)}</td><td class="n ${cls}">${(d>0?'+':'')+nf.format(d)}</td>${rubCell(sumRub(n.items))}${marCell(sumMar(n.items))}</tr>`
+    +`<td class="n">${nf.format(w)}</td><td class="n">${nf.format(b)}</td><td class="n ${cls}">${(d>0?'+':'')+nf.format(d)}</td>${rubCell(sumRub(n.items))}${marCell(sumMar(n.items))}${pctCell(nodePct(n.items))}</tr>`
     +(on&&n.kids?n.kids.map(k=>corrNode(k,dp+1)).join(''):'');
 }
 function corrRow(c){
   const cls=c.diff>0?'bad':c.diff<0?'ok':'';
-  return `<tr class="item"><td>${esc(c.offer_id)}</td><td class="n">${nf.format(c.was)}</td><td class="n">${nf.format(c.became)}</td><td class="n ${cls}">${(c.diff>0?'+':'')+nf.format(c.diff)}</td>${rubCell(c.rub)}${marCell(c.mar,c.pct)}</tr>`;
+  return `<tr class="item"><td>${esc(c.offer_id)}</td><td class="n">${nf.format(c.was)}</td><td class="n">${nf.format(c.became)}</td><td class="n ${cls}">${(c.diff>0?'+':'')+nf.format(c.diff)}</td>${rubCell(c.rub)}${marCell(c.mar)}${pctCell(c.pct)}</tr>`;
 }
 function renderCorr(){
   const body=document.getElementById('corrBody');
@@ -1022,8 +1026,8 @@ function renderCorr(){
   const tog=`<div class="bmode"><button class="btn2 ${CORR_GRP?'on':''}" onclick="corrToggle('grp')">Группа</button><button class="btn2 ${CORR_GRP?'':'on'}" onclick="corrToggle('prod')">Товар</button></div>`;
   CORR_KEYS=[];
   const rows=CORR_GRP?corrTree().map(n=>corrNode(n,0)).join(''):CORR.slice().sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)||a.offer_id.localeCompare(b.offer_id)).map(corrRow).join('');
-  body.innerHTML=tog+`<table class="corr"><colgroup><col style="width:30%"><col style="width:14%"><col style="width:14%"><col style="width:14%"><col style="width:14%"><col style="width:14%"></colgroup>`
-    +`<thead><tr><th>${CORR_GRP?'Категория / группа / артикул':'Артикул'}</th><th class="n">Согласовано, кор.</th><th class="n">Прогноз, кор.</th><th class="n">Разница, кор.</th><th class="n" title="Разница в коробах × себестоимость короба (product_prices)">Разница, ₽</th><th class="n" title="Маржа с разницы: разница × шт/кор × маржа на единицу (недельные факты CF)">Маржа, ₽</th></tr></thead><tbody>${rows}</tbody></table>`;
+  body.innerHTML=tog+`<table class="corr"><colgroup><col style="width:26%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.35%"></colgroup>`
+    +`<thead><tr><th>${CORR_GRP?'Категория / группа / артикул':'Артикул'}</th><th class="n">Согласовано, кор.</th><th class="n">Прогноз, кор.</th><th class="n">Разница, кор.</th><th class="n" title="Разница в коробах × себестоимость короба (product_prices)">Разница, ₽</th><th class="n" title="Маржа с разницы: разница × шт/кор × маржа на единицу (недельные факты CF)">Маржа, ₽</th><th class="n" title="Маржинальность единицы: перчатки — группа модель+цвет, остальное — товар; средняя за неделю по CF (Σмаржа÷ΣGMV). Ниже 7% — сверхплан не берём.">Маржинальность, %</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 function openCorr(){
   renderCorr();
