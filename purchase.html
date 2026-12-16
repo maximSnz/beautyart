@@ -718,9 +718,10 @@ function renderLT(){
     // повышение спроса: «Группы | Товары» (17.11.2026), по 5 строк на странице
     const bo=BOOST(), bEd=HAS_BOOST&&live, byG={}; MODEL.forEach(p=>{ const g=p.grp||'Без категории'; (byG[g]=byG[g]||[]).push(p); });
     let items;
-    if(BT_MODE==='grp') items=Object.keys(byG).sort((a,b)=>S(byG[b],calcOf)-S(byG[a],calcOf)||a.localeCompare(b,'ru')).map(g=>({key:g,name:esc(g),title:'',v:Number(bo[g])||0,box:S(byG[g],calcOf)}));
+    // порядок списка — стабильный, по названию группы / артикулу (16.12.2026: раньше по коробам, и список «прыгал» при движении ползунка)
+    if(BT_MODE==='grp') items=Object.keys(byG).sort((a,b)=>a.localeCompare(b,'ru')).map(g=>({key:g,name:esc(g),title:'',v:Number(bo[g])||0,box:S(byG[g],calcOf)}));
     else{ const q=BT_Q.trim().toLowerCase();
-      items=MODEL.filter(p=>!q||(p.offer_id||'').toLowerCase().includes(q)||(p.name||'').toLowerCase().includes(q)).sort((a,b)=>calcOf(b)-calcOf(a)||a.offer_id.localeCompare(b.offer_id))
+      items=MODEL.filter(p=>!q||(p.offer_id||'').toLowerCase().includes(q)||(p.name||'').toLowerCase().includes(q)).sort((a,b)=>String(a.offer_id||'').localeCompare(String(b.offer_id||''))||(a.product_id-b.product_id))
         .map(p=>{ const own=bo['p:'+p.product_id]; return {key:'p:'+p.product_id,name:esc(p.offer_id)+(own==null&&bo[p.grp]?` <span class="mute">· группа ${bo[p.grp]>0?'+':''}${bo[p.grp]}%</span>`:''),title:esc(p.name),v:Number(own)||0,box:calcOf(p)}; }); }
     const pages=Math.max(1,Math.ceil(items.length/LT_PER)); BT_PAGE=Math.min(Math.max(0,BT_PAGE),pages-1);
     const pg=items.slice(BT_PAGE*LT_PER,BT_PAGE*LT_PER+LT_PER);
