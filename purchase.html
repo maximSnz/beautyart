@@ -694,10 +694,10 @@ function render(){
     const fwd=i===stIdx+1&&(stIdx<0?i===0:true), back=i<stIdx;
     // вперёд: нет недели — создать; черновик — отправить закупщику; у закупщика — сводная заявка (согласование там); распределение — закрыть
     // 16.12.2026: пока не созданы обе заявки — стадия «Заявка менеджера» шевелится при наведении (в ней меню создания)
-    const act=!st?(i===0?'Настроить расчёт и создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Вернуть сюда':(st==='draft'&&i===0&&!bothCreated())?'Меню: создать заявки Ильи и Ольги':'';
+    // 16.12.2026: у каждого этапа своё меню; анимация — пока этап не доделан (создать/отправить)
+    const act=!st?(i===0?'Настроить расчёт и создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Вернуть сюда':(st==='draft'&&i===0&&!bothCreated())?'Меню: создать заявки Ильи и Ольги':(st==='draft'&&i===1&&!bothSent())?'Меню: отправить закупщику':'';
     const cls=['step',i===stIdx?'on':i<stIdx?'done':'',act&&!back?'go':'',back?'back':'',moved&&(i===stIdx||(i<stIdx&&i>=was))?'pop':''].filter(Boolean).join(' ');
-    // 16.12.2026: щелчок по стадии — меню (заявка каждого менеджера + действие); заявки создаются автономно
-    return `<div class="${cls}" data-i="${i}" onclick="stepMenu(${i})" title="${esc(act||'Меню стадии')}">${i<stIdx?'✓ ':''}${s[1]}${!st||i===0?reqMark():''}</div>`;
+    return `<div class="${cls}" data-i="${i}" onclick="stepMenu(${i},this)" title="${esc(act||'Меню стадии')}">${i<stIdx?'✓ ':''}${s[1]}${!st||i===0?reqMark():''}</div>`;
   }).join('');
   if(STEP_I>=0) stepPopRender();
   document.getElementById('actions').innerHTML='';
@@ -1448,19 +1448,22 @@ const reqMgrs=()=>{ const w=WEEKS[WEEK]; if(!w) return new Set(); const b=w.dema
   const s=new Set(); if(b['m1|created'])s.add('m1'); if(b['m2|created'])s.add('m2'); return s; };
 const reqMark=()=>`<span class="stw">Илья ${createdOf('m1')?'✓':'—'} · Ольга ${createdOf('m2')?'✓':'—'}</span>`;
 function stepPopClose(){ const p=document.getElementById('stepPop'); if(p) p.classList.remove('on'); STEP_I=-1; }
-function stepMenu(i){ const p=document.getElementById('stepPop'); if(!p) return; if(p.classList.contains('on')&&STEP_I===i){ stepPopClose(); return; } STEP_I=i; stepPopRender(); }
+function stepMenu(i,el){ const p=document.getElementById('stepPop'); if(!p) return;
+  if(p.classList.contains('on')&&STEP_I===i){ stepPopClose(); return; }
+  STEP_I=i;   // 16.12.2026: меню всплывает под своей ячейкой этапа
+  if(el){ p.style.left=Math.max(0,el.offsetLeft)+'px'; p.style.top=(el.offsetTop+el.offsetHeight+6)+'px'; p.style.minWidth=Math.max(280,el.offsetWidth)+'px'; }
+  stepPopRender(); }
 function stepPopRender(){
   const pop=document.getElementById('stepPop'); if(!pop||STEP_I<0) return;
   const i=STEP_I, st=ST(), cur=st?STAGES.findIndex(s=>s[0]===st):-1;
-  const fwd=i===cur+1, back=i<cur, draft=!st||st==='draft';
-  const act=back?'↩ Вернуть сюда':(st==='at_buyer'&&fwd?'Согласование — в сводной заявке ↗':(!draft&&fwd&&STAGE_BTN[st]?STAGE_BTN[st]+' →':''));
+  const fwd=i===cur+1, back=i<cur;
+  const act=back?'↩ Вернуть сюда':(st==='at_buyer'&&fwd?'Согласование — в сводной заявке ↗':(fwd&&STAGE_BTN[st]?STAGE_BTN[st]+' →':''));
   const rq=HAS_BOOST?'':' disabled title="Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql"';
-  // 16.12.2026: у каждого менеджера своя строка — создание (через настройки) и индивидуальная отправка закупщику
-  const row=m=>`<div class="spr"><b>${MGR[m]}</b>`+(createdOf(m)
-    ? `<span class="done">✓ заявка создана</span>`+(draft?(sentOf(m)?`<span class="done">✓ отправлено</span>`:`<button class="btn2"${rq} onclick="sendPart('${m}')">Отправить закупщику</button>`):`<span class="done">✓ отправлено</span>`)
-    : `<button class="btn2"${rq} onclick="openSetFor('${m}')">Создать заявку</button>`)+`</div>`;
-  pop.innerHTML=`<div class="spt">${esc(STAGES[i][1])}</div>`+(draft||st==='at_buyer'?['m1','m2'].map(row).join(''):'')
-    +(act?`<div class="spa"><button class="btn2" onclick="stepGo(${i})">${esc(act)}</button></div>`:'');
+  // 16.12.2026: у каждого этапа своё меню — «Создать заявку» под «Заявкой менеджера», «Отправить закупщику» под «Закупщиком»
+  const rowCreate=m=>`<div class="spr"><b>${MGR[m]}</b>`+(createdOf(m)?`<span class="done">✓ заявка создана</span>`:`<button class="btn2"${rq} onclick="openSetFor('${m}')">Создать заявку</button>`)+`</div>`;
+  const rowSend=m=>`<div class="spr"><b>${MGR[m]}</b>`+(createdOf(m)?(sentOf(m)?`<span class="done">✓ отправлено</span>`:`<button class="btn2"${rq} onclick="sendPart('${m}')">Отправить закупщику</button>`):`<span class="mute">заявка не создана</span>`)+`</div>`;
+  const rows=i===0?['m1','m2'].map(rowCreate).join(''):(i===1?['m1','m2'].map(rowSend).join(''):'');
+  pop.innerHTML=`<div class="spt">${esc(STAGES[i][1])}</div>`+rows+(act?`<div class="spa"><button class="btn2" onclick="stepGo(${i})">${esc(act)}</button></div>`:'');
   pop.classList.add('on');
 }
 // индивидуальная отправка части менеджера закупщику (16.12.2026): сохраняются его строки, ставится флаг; неделя → к закупщику, когда отправили оба
