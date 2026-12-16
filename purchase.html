@@ -1440,8 +1440,10 @@ const bothCreated=()=>createdOf('m1')&&createdOf('m2');
 const sentOf=m=>{ const w=WEEKS[WEEK]; return !!(w&&w.demand_boost&&w.demand_boost[m+'|sent']); };
 const bothSent=()=>sentOf('m1')&&sentOf('m2');
 // в заявке участвуют только товары тех, чья заявка создана; null — старая неделя без деления (все товары), или недели ещё нет
-// 16.12.2026: пока заявку не создал никто — в заявке нет ни одного товара (пустые итоги и карта паллет)
-const reqMgrs=()=>{ const b=(WEEKS[WEEK]&&WEEKS[WEEK].demand_boost)||{};
+// 16.12.2026: недели без наших флагов — старые (до автономных заявок) → показываем все товары, как раньше (иначе «заявки пропали»);
+// заявки ещё нет (недели нет) — пусто; есть флаги — только товары создавших.
+const reqMgrs=()=>{ const w=WEEKS[WEEK]; if(!w) return new Set(); const b=w.demand_boost||{};
+  if(!('m1|created' in b)&&!('m2|created' in b)) return null;
   const s=new Set(); if(b['m1|created'])s.add('m1'); if(b['m2|created'])s.add('m2'); return s; };
 const reqMark=()=>`<span class="stw">Илья ${createdOf('m1')?'✓':'—'} · Ольга ${createdOf('m2')?'✓':'—'}</span>`;
 function stepPopClose(){ const p=document.getElementById('stepPop'); if(p) p.classList.remove('on'); STEP_I=-1; }
