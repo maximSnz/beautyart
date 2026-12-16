@@ -197,6 +197,7 @@
  table.corr tr.grp{cursor:pointer}
  table.corr tr.grp td{background:rgba(120,166,199,.08);font-weight:600}
  table.corr tr.grp:hover td{background:rgba(120,166,199,.14)}
+ .sfoot{display:flex;justify-content:flex-end;padding:12px 22px 18px;border-top:1px solid rgba(84,66,115,.12)}
  .corract{display:flex;align-items:center;gap:8px;margin-top:14px}
  /* две таблицы рядом, скролл и перетаскивание строк (16.12.2026) */
  .corrWrap{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
@@ -327,8 +328,8 @@
       <button class="wbtn" onclick="shiftWeek(-7)" title="Предыдущая неделя"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M8.5 1.5 3 6l5.5 4.5z" fill="currentColor"/></svg></button>
       <div class="wlbl" id="wlbl"></div>
       <button class="wbtn" id="nextW" onclick="shiftWeek(7)" title="Следующая неделя"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 1.5 9 6l-5.5 4.5z" fill="currentColor"/></svg></button>
-      <button class="wbtn" onclick="openSet()" title="Настройки расчёта"><span class="gi">⚙️</span></button>
-      <button class="wbtn" onclick="openCorr(true)" title="Корректировка потребности — просмотр"><span class="gi">📋</span></button>
+      <button class="wbtn" id="setBtn" onclick="openSet()" title="Настройки расчёта"><span class="gi">⚙️</span></button>
+      <button class="wbtn" id="corrBtn" onclick="openCorr(true)" title="Корректировка потребности — просмотр"><span class="gi">📋</span></button>
       <span style="flex:1"></span>
       <span id="actions"></span>
     </div>
@@ -341,6 +342,7 @@
       <div class="spanel" role="dialog" aria-label="Настройки расчёта">
         <div class="shead"><div><div class="stitle">⚙️ Настройки расчёта</div><div class="ssub" id="setSub"></div></div><button class="sx" onclick="closeSet()" title="Закрыть (Esc)">✕</button></div>
         <div class="sbody" id="lt"></div>
+        <div class="sfoot"><button class="btn2" id="setSaveBtn" onclick="setSave()">Сохранить</button></div>
       </div>
     </div>
 
@@ -398,7 +400,8 @@ const ANON='sb_publishable_IA4ReUU9xTL7hb_sbsHaFA_LPATJazE';
 const HD={apikey:ANON,Authorization:'Bearer '+ANON};
 function matrixOf(offer){ return (/^(?:CAP|GLV|SEAL|RNC(?!-COAT-YEL$))-/.test(offer))?'m1':'m2'; }   // ИП: Илья — CAP/GLV/SEAL/RNC, кроме RNC-COAT-YEL (Ольга, 10.12.2026)
 const MGR={m1:'Илья',m2:'Ольга'};
-const STAGES=[['draft','Заявка менеджера · пн'],['at_buyer','Закупщик: ФФ и согласование · до чт'],['distribution','Распределение по кластерам'],['closed','Закрыта']];
+// 16.12.2026: из стадий убраны дни недели (решение владельца)
+const STAGES=[['draft','Заявка менеджера'],['at_buyer','Закупщик: ФФ и согласование'],['distribution','Распределение по кластерам'],['closed','Закрыта']];
 // «Согласовано», ФФ, согласовано и факт — в сводной заявке поставщику (beautyart-home/supply.html, 16.11.2026): здесь блок закупщика — только просмотр
 const STAGE_BTN={draft:'Отправить закупщику',distribution:'Подтвердить распределение'};
 const SUPPLY_URL='https://maximsnz.github.io/beautyart-home/supply.html';
@@ -453,10 +456,12 @@ let PROD=[],NOBOX=[],DEM=new Map(),DEM_AT='',SEED={},ACTIVE=new Set(),WEEKS={};
 let BEST={},BEST_W=[],HAS_MODE=false,MODE_NEW='auto';
 // повышение спроса по группам (17.11.2026, решения владельца): ползунок 0…100% → спрос группы × (1 + %/100); хранится в неделе (purchase_weeks.demand_boost)
 let HAS_BOOST=false, BOOST_NEW={};
+// черновик настроек (16.12.2026, решение владельца): методика и корректировка спроса применяются только по «Сохранить»; закрытие окна — откат
+let SET_MODE=null, SET_BOOST=null;
 const GRP_BY_OFFER=[[/^WIPE-/,'Салфетки хлопковые'],[/^GLV-NIT-/,'Перчатки нитриловые'],[/^GLV-VIN-/,'Перчатки виниловые'],[/^GLV-ELM-/,'Перчатки эластомерные'],[/^GLV-LAT-/,'Перчатки латексные']];
 const GRP_MERGE={'Маска косметическая':'Маски косметические и медицинские','Маска медицинская':'Маски косметические и медицинские'};
 function grpOf(p,CAT){ const r=GRP_BY_OFFER.find(([re])=>re.test(p.offer_id||'')); if(r) return r[1]; const c=p.type_id?(CAT[p.type_id]||'Категория '+p.type_id):'Без категории'; return GRP_MERGE[c]||c; }
-const BOOST=()=>WEEKS[WEEK]?(WEEKS[WEEK].demand_boost||{}):BOOST_NEW;
+const BOOST=()=>SET_BOOST||(WEEKS[WEEK]?(WEEKS[WEEK].demand_boost||{}):BOOST_NEW);
 // у товара своё повышение (ключ «p:<product_id>») важнее повышения группы; 0 у товара — как у группы
 const boostOf=p=>{const b=BOOST(), v=b['p:'+p.product_id]; return Number(v!=null?v:b[p.grp])||0;};
 let BT_MODE='grp', BT_Q='';
@@ -472,7 +477,7 @@ const AUTO_W=[0.5,0.3,0.2];
 const MODES=[['auto','Автовыбор: смесь трёх недель'],['ads28','Продажи за 28 дней'],['last1','Последняя закрытая неделя']];
 const weekQ=(bw,m)=>(m==='last1')?(bw?.all?.[BEST_W[4]]||0):(m==='auto')?AUTO_W.reduce((s,w,i)=>s+w*(bw?.all?.[BEST_W[4-i]]||0),0):0;
 let MODE_FORCE=null, STEP_SEEN={};
-const MODE=()=>MODE_FORCE||(WEEKS[WEEK]?(WEEKS[WEEK].demand_mode||MODE_NEW):MODE_NEW);
+const MODE=()=>MODE_FORCE||SET_MODE||(WEEKS[WEEK]?(WEEKS[WEEK].demand_mode||MODE_NEW):MODE_NEW);
 let WEEK=addD(keyOfMonday(new Date()),7),F='all',OPEN=null,OPEN1=new Set(),OPEN2=new Set(),OPEN3=new Set(),K1=[],K2=[],K3=[],NEED_ST=null;
 // дальше следующей недели не заглядываем: черновики создаются только на текущую и следующую недели (решение владельца 14.12.2026)
 // ВРЕМЕННО (16.12.2026, просьба владельца — тест недели 28.12): +14 вместо +7; убрать после теста
@@ -655,6 +660,9 @@ document.addEventListener('click',()=>document.getElementById('fPop')?.classList
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') document.getElementById('fPop')?.classList.remove('on'); });
 function render(){
   const st=ST();
+  // кнопки шапки по стадии (16.12.2026, решение владельца): ⚙️ — с черновика; 📋 — с этапа закупщика (просмотр)
+  const gearBtn=document.getElementById('setBtn'); if(gearBtn) gearBtn.disabled=!WEEKS[WEEK];
+  const corrBtn=document.getElementById('corrBtn'); if(corrBtn) corrBtn.disabled=!(st&&st!=='draft');
   document.querySelectorAll('[data-f]').forEach(b=>b.classList.toggle('on',b.dataset.f===F));
   document.getElementById('wlbl').textContent=`${ddmm(WEEK)}–${ddmm(addD(WEEK,6))}`;
   document.getElementById('nextW').disabled=WEEK>=MAXW;
@@ -664,7 +672,7 @@ function render(){
   document.getElementById('steps').innerHTML=STAGES.map((s,i)=>{
     const fwd=i===stIdx+1&&(stIdx<0?i===0:true), back=i<stIdx;
     // вперёд: нет недели — создать; черновик — отправить закупщику; у закупщика — сводная заявка (согласование там); распределение — закрыть
-    const act=!st?(i===0?'＋ Создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Вернуть сюда':'';
+    const act=!st?(i===0?'Настроить расчёт и создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Вернуть сюда':'';
     const cls=['step',i===stIdx?'on':i<stIdx?'done':'',act&&!back?'go':'',back?'back':'',moved&&(i===stIdx||(i<stIdx&&i>=was))?'pop':''].filter(Boolean).join(' ');
     return `<div class="${cls}" data-i="${i}"${act?` onclick="stepClick(${i},this)" title="${esc(act)}"`:''}>${i<stIdx?'✓ ':''}${s[1]}</div>`;
   }).join('');
@@ -696,8 +704,8 @@ function btSearch(v){ BT_Q=v; BT_PAGE=0; if(String(v).trim()) BT_MODE='prod'; re
 // листание по 5 строк — общий вид для сроков кластеров и групп товаров
 function pagerHtml(pg,pages,total,fn){ const nums=Array.from({length:pages},(_,i)=>i).filter(i=>pages<=9||i===0||i===pages-1||Math.abs(i-pg)<=2); let prev=-1; return `<div class="pager"><button ${pg?'':'disabled'} onclick="${fn}(${pg-1})" title="Назад">‹</button>${nums.map(i=>{const gap=i-prev>1?'<span>…</span>':''; prev=i; return gap+`<button class="${i===pg?'on':''}" onclick="${fn}(${i})">${i+1}</button>`;}).join('')}<button ${pg<pages-1?'':'disabled'} onclick="${fn}(${pg+1})" title="Вперёд">›</button><span>${pg*LT_PER+1}–${Math.min(total,(pg+1)*LT_PER)} из ${total}</span></div>`; }
 function ltPage(i){ LT_PAGE=i; renderLT(); }
-function openSet(){ document.getElementById('setModal').classList.add('on'); renderLT(); }
-function closeSet(){ document.getElementById('setModal').classList.remove('on'); }
+function openSet(){ SET_MODE=null; SET_BOOST=null; document.getElementById('setModal').classList.add('on'); renderLT(); }   // 16.12.2026: открытие — с сохранённых настроек
+function closeSet(){ if(SET_MODE!=null||SET_BOOST!=null){ SET_MODE=null; SET_BOOST=null; build(); render(); } document.getElementById('setModal').classList.remove('on'); }   // закрытие без «Сохранить» — откат
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ const c=document.getElementById('corrModal'); if(c&&c.classList.contains('on')) closeCorr(); else closeSet(); } });
 function modeTotals(){
   const out={};
@@ -708,6 +716,8 @@ function renderLT(){
   const st=ST(), ed=st==='draft', live=!st||st==='draft';
   // подзаголовок — только когда менять нельзя (17.11.2026: пояснения «неделя … · можно менять» не читают)
   document.getElementById('setSub').innerHTML=live?'':'🔒 только просмотр — заявка отправлена';
+  // «Сохранить» — только до черновика (создать заявку) и в черновике; на других стадиях настройки только для чтения (16.12.2026)
+  const sb=document.getElementById('setSaveBtn'); if(sb) sb.style.display=live?'':'none';
   if(!document.getElementById('setModal').classList.contains('on')) return;
   const md=MODE(), mEd=HAS_MODE&&live, tot=live?modeTotals():null;
   const MD={auto:'Заказ по смеси трёх недель: 50% последней закрытой + 30% предыдущей + 20% двухнедельной давности. Если факт отклоняется от плана больше 10% — появится корректировка потребности месяца.',ads28:'Среднесуточные продажи кластера за 28 дней из API Ozon.',last1:'Последняя закрытая неделя товара; распределение по кластерам — в долях спроса Ozon.'};
@@ -1314,23 +1324,49 @@ async function addLT(c){
   WLT[c]={cluster:c,force_majeure_days:0,approval_days:0,supplier_to_ff_days:0,ff_assembly_days:0,ff_to_ozon_days:0,acceptance_days:0,target_days:0,prev_weeks:2};
   await setLT(c,'prev_weeks',2);
 }
-async function setBoost(g,v){
+function setBoost(g,v){
   v=Math.max(-100,Math.min(100,Math.round((Number(v)||0)/5)*5));   // 16.12.2026: ползунок спроса — и в минус
   const st=ST(); if(!HAS_BOOST||(st&&st!=='draft')) return;
   const nb={...BOOST()}; if(v) nb[g]=v; else delete nb[g];
   if(!st){ BOOST_NEW=nb; build(); render(); return; }
-  try{ await patchWeek({demand_boost:nb}); WEEKS[WEEK].demand_boost=nb; build(); render(); }catch(e){fail(e);}
+  SET_BOOST=nb; build(); render();   // 16.12.2026: применяется только по «Сохранить»
+}
+// «Сохранить» в настройках (16.12.2026): до черновика — создать заявку, в черновике — сохранить расчёт и закрыть
+async function setSave(){
+  const st=ST();
+  if(!st){ await createWeek(); if(WEEKS[WEEK]) closeSet(); return; }
+  if(st!=='draft'){ closeSet(); return; }
+  const md=SET_MODE, bo=SET_BOOST;
+  // 16.12.2026 (вариант 3): если методика/спрос меняются И есть ручные правки по кластерам — спрашиваем, пересчитывать ли заявку
+  const curMode=WEEKS[WEEK]?WEEKS[WEEK].demand_mode:MODE_NEW, curBoost=WEEKS[WEEK]?WEEKS[WEEK].demand_boost:BOOST_NEW;
+  const changed=(md!=null&&md!==curMode)||(bo!=null&&JSON.stringify(bo||{})!==JSON.stringify(curBoost||{}));
+  let resetMan=false;
+  if(changed && MODEL.some(p=>p.rows.some(r=>r.manual)))
+    resetMan=confirm('Методика/спрос изменились, а в заявке есть ручные правки по кластерам.\n\nОК — пересчитать заявку по новому расчёту (ручные правки сбросятся).\nОтмена — оставить ручные правки как есть.');
+  try{
+    await patchWeek({...(HAS_MODE&&md!=null?{demand_mode:md}:{}),...(HAS_BOOST&&bo!=null?{demand_boost:bo}:{})});
+    if(WEEKS[WEEK]){ if(md!=null) WEEKS[WEEK].demand_mode=md; if(bo!=null) WEEKS[WEEK].demand_boost=bo; }
+    if(resetMan){
+      SET_MODE=null; SET_BOOST=null; build();                    // расчёт уже с новыми настройками
+      const now=new Date().toISOString(), rows=[];
+      MODEL.forEach(p=>p.rows.forEach(r=>{ if(r.manual) rows.push(lineRow(p,r,{requested_boxes:r.calc||0,calc_boxes:r.calc,updated_at:now})); }));
+      if(rows.length) await upsert('purchase_lines',rows,'week,product_id,cluster');
+    }
+  }catch(e){fail(e);}
+  SET_MODE=null; SET_BOOST=null;
+  closeSet();
+  if(resetMan) await loadWeek(); else { build(); render(); }
 }
 async function setMode(v){
   if(!HAS_MODE) return;
   const st=ST();
   if(!st){ MODE_NEW=v; build(); render(); return; }
   if(st!=='draft') return;
-  try{ await patchWeek({demand_mode:v}); WEEKS[WEEK].demand_mode=v; build(); render(); }catch(e){fail(e);}
+  SET_MODE=v; build(); render();   // 16.12.2026: применяется только по «Сохранить»
 }
+// создание недели-черновика с текущими настройками (16.12.2026: без confirm — вызывается «Сохранить» в настройках)
 async function createWeek(){
   if(WEEK>MAXW) return;   // дальше следующей недели заявку не создаём
-  if(!confirm(`Создать заявку на неделю ${ddmm(WEEK)}–${ddmm(addD(WEEK,6))}? Сроки скопируются ${LT_SRC.startsWith('copy')?'с недели '+ddmm(LT_SRC.slice(5)):'из значений по умолчанию'}.`)) return;
   try{
     await upsert('purchase_weeks',[{week:WEEK,status:'draft',...(HAS_MODE?{demand_mode:MODE_NEW}:{}),...(HAS_BOOST?{demand_boost:BOOST_NEW}:{})}],'week');
     const now=new Date().toISOString();
@@ -1369,7 +1405,7 @@ async function submitDraft(){
 }
 async function stepClick(i,el){
   const st=ST(), cur=st?STAGES.findIndex(s=>s[0]===st):-1;
-  if(!st){ if(i===0) return createWeek(); return; }
+  if(!st){ if(i===0) return openSet(); return; }   // 16.12.2026: «Заявка менеджера» открывает настройки; черновик создаёт «Сохранить»
   if(i===cur+1&&st==='at_buyer'){ window.open(SUPPLY_URL,'_blank'); return; }
   el.classList.add('busy');
   try{ if(i===cur+1) await nextStage(); else if(i<cur) await prevStage(i); }finally{ el.classList.remove('busy'); }
