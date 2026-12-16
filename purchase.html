@@ -107,16 +107,6 @@
  .toolbar .btn2:hover{transform:translateY(-2px);box-shadow:0 6px 14px rgba(227,61,120,.2)}
  .toolbar .btn2:active{transform:translateY(0);box-shadow:none}
  @media (prefers-reduced-motion:reduce){.toolbar .btn2{transition:none}.toolbar .btn2:hover{transform:none}}
- .stepswrap{position:relative}
- .stepPop{position:absolute;z-index:40;top:100%;left:0;margin-top:6px;background:#fff;border:1px solid rgba(84,66,115,.15);border-radius:12px;box-shadow:0 12px 28px rgba(28,13,46,.18);padding:10px 12px;min-width:280px;display:none}
- .stepPop.on{display:block}
- .stepPop .spt{font-size:.85em;color:#94a3b8;margin:0 0 8px}
- .stepPop .spr{display:flex;align-items:center;gap:8px;padding:4px 0}
- .stepPop .spr b{flex:1;font-weight:normal;color:#1C0D2E}
- .stepPop .spr .btn2.on{border-color:#E33D78;color:#E33D78;background:#fdf2f7}
- .stepPop .btn2[disabled]{opacity:.45;cursor:default}
- .stepPop .spa{margin-top:8px;border-top:1px solid rgba(84,66,115,.1);padding-top:8px;display:flex;justify-content:flex-end}
- .step .stw{display:block;font-size:.78em;color:#94a3b8;margin-top:3px}
  .steps{display:flex;gap:6px;margin:4px 0 10px;flex-wrap:wrap}
  .step{flex:1;min-width:150px;padding:8px 10px;border-radius:10px;background:#f8f9fb;border:2px solid rgba(84,66,115,.1);color:#94a3b8;font-size:.9em}
  .step.on{border-color:#E33D78;color:#1C0D2E;background:linear-gradient(90deg,rgba(120,166,199,.15),rgba(227,61,120,.12))}
@@ -343,7 +333,7 @@
       <span style="flex:1"></span>
       <span id="actions"></span>
     </div>
-    <div class="stepswrap"><div class="steps" id="steps"></div><div class="stepPop" id="stepPop"></div></div>
+    <div class="steps" id="steps"></div>
 
 
     <div class="cards" id="cards"></div>
@@ -464,17 +454,22 @@ let PROD=[],NOBOX=[],DEM=new Map(),DEM_AT='',SEED={},ACTIVE=new Set(),WEEKS={};
 // если факт отклоняется от плана ISO той же недели больше 10% — появляется «Корректировка потребности месяца».
 // Хранится в неделе (purchase_weeks.demand_mode), меняется в черновике; после отправки спрос — из снимка строк.
 let BEST={},BEST_W=[],HAS_MODE=false,MODE_NEW='auto';
-let HAS_READY=false;   // есть ли колонка purchase_weeks.stage_ready (SQL 2026-12-16_purchase_weeks_stage_ready.sql)
 // повышение спроса по группам (17.11.2026, решения владельца): ползунок 0…100% → спрос группы × (1 + %/100); хранится в неделе (purchase_weeks.demand_boost)
 let HAS_BOOST=false, BOOST_NEW={};
-// черновик настроек (16.12.2026, решение владельца): методика и корректировка спроса применяются только по «Сохранить»; закрытие окна — откат
-let SET_MODE=null, SET_BOOST=null;
+// черновик настроек (16.12.2026): методика и спрос применяются только по «Сохранить»; закрытие окна — откат.
+// 16.12.2026: методика и корректировка спроса — РАЗДЕЛЬНО по менеджерам (Илья/Ольга) и влияют только на его товары;
+// SMGR — чей расчёт настраиваем в окне; ключи хранения: «m1|mode», «m1|<группа>», «m1|p:<id>» в неделе (demand_boost), старый формат — общий для обоих.
+let SET_BOOST=null, SMGR='m1';
 const GRP_BY_OFFER=[[/^WIPE-/,'Салфетки хлопковые'],[/^GLV-NIT-/,'Перчатки нитриловые'],[/^GLV-VIN-/,'Перчатки виниловые'],[/^GLV-ELM-/,'Перчатки эластомерные'],[/^GLV-LAT-/,'Перчатки латексные']];
 const GRP_MERGE={'Маска косметическая':'Маски косметические и медицинские','Маска медицинская':'Маски косметические и медицинские'};
 function grpOf(p,CAT){ const r=GRP_BY_OFFER.find(([re])=>re.test(p.offer_id||'')); if(r) return r[1]; const c=p.type_id?(CAT[p.type_id]||'Категория '+p.type_id):'Без категории'; return GRP_MERGE[c]||c; }
 const BOOST=()=>SET_BOOST||(WEEKS[WEEK]?(WEEKS[WEEK].demand_boost||{}):BOOST_NEW);
 // у товара своё повышение (ключ «p:<product_id>») важнее повышения группы; 0 у товара — как у группы
-const boostOf=p=>{const b=BOOST(), v=b['p:'+p.product_id]; return Number(v!=null?v:b[p.grp])||0;};
+// спрос менеджера товара (16.12.2026): сначала «m1|…», потом старый общий ключ — так каждый менеджер влияет только на свои товары
+const mgrOf=p=>matrixOf(p.offer_id)||p.m;
+const boostOf=p=>{const b=BOOST(), m=mgrOf(p), pid=p.product_id;
+  const v=(b[m+'|p:'+pid]!=null)?b[m+'|p:'+pid]:(b[m+'|'+p.grp]!=null?b[m+'|'+p.grp]:(b['p:'+pid]!=null?b['p:'+pid]:b[p.grp]));
+  return Number(v)||0;};
 let BT_MODE='grp', BT_Q='';
 // товары, которые не заказываем (17.11.2026, решение владельца): справочник purchase_excluded; в черновике товар пропадает из заявки
 let EXCL=new Set(),HAS_EXCL=false;
@@ -488,7 +483,10 @@ const AUTO_W=[0.5,0.3,0.2];
 const MODES=[['auto','Автовыбор: смесь трёх недель'],['ads28','Продажи за 28 дней'],['last1','Последняя закрытая неделя']];
 const weekQ=(bw,m)=>(m==='last1')?(bw?.all?.[BEST_W[4]]||0):(m==='auto')?AUTO_W.reduce((s,w,i)=>s+w*(bw?.all?.[BEST_W[4-i]]||0),0):0;
 let MODE_FORCE=null, STEP_SEEN={};
-const MODE=()=>MODE_FORCE||SET_MODE||(WEEKS[WEEK]?(WEEKS[WEEK].demand_mode||MODE_NEW):MODE_NEW);
+// методика менеджера (16.12.2026): «m1|mode» в неделе, иначе общая demand_mode; MODE_FOR — по менеджеру товара, MODE() — выбранного в окне
+const modeFor=m=>BOOST()[m+'|mode']||(WEEKS[WEEK]?(WEEKS[WEEK].demand_mode||MODE_NEW):MODE_NEW);
+const MODE=()=>modeFor(SMGR);
+const MODE_FOR=p=>MODE_FORCE&&mgrOf(p)===SMGR?MODE_FORCE:modeFor(mgrOf(p));
 let WEEK=addD(keyOfMonday(new Date()),7),F='all',OPEN=null,OPEN1=new Set(),OPEN2=new Set(),OPEN3=new Set(),K1=[],K2=[],K3=[],NEED_ST=null;
 // дальше следующей недели не заглядываем: черновики создаются только на текущую и следующую недели (решение владельца 14.12.2026)
 // ВРЕМЕННО (16.12.2026, просьба владельца — тест недели 28.12): +14 вместо +7; убрать после теста
@@ -536,7 +534,7 @@ async function loadBase(){
   DEM=new Map(); DEM_AT='';
   dm.forEach(d=>{ if(!DEM.has(d.product_id))DEM.set(d.product_id,new Map()); DEM.get(d.product_id).set(d.cluster,d); if(d.updated_at>DEM_AT)DEM_AT=d.updated_at; });
   SEED={}; ACTIVE=new Set(); lt.forEach(c=>{ SEED[c.cluster]=c; if(c.active)ACTIVE.add(c.cluster); });
-  WEEKS={}; wk.forEach(w=>WEEKS[w.week]=w); HAS_MODE=wk.some(w=>'demand_mode' in w); HAS_BOOST=wk.some(w=>'demand_boost' in w); HAS_READY=wk.some(w=>'stage_ready' in w);
+  WEEKS={}; wk.forEach(w=>WEEKS[w.week]=w); HAS_MODE=wk.some(w=>'demand_mode' in w); HAS_BOOST=wk.some(w=>'demand_boost' in w);
   // группы товаров — как в «Сводном отчёте» главной: свои группы по артикулу, иначе категория Ozon (market_category_daily, затем market_report по SKU)
   try{
     const CAT={}; (await getAll('/rest/v1/market_category_daily?select=category_id,category&order=category_id,day')).forEach(x=>{ if(x.category) CAT[String(x.category_id)]=x.category; });
@@ -618,9 +616,9 @@ function build(){
     // last1/auto: k = спрос товара в день (неделя ÷ 7 / смесь недель ÷ 7) ÷ Σ ads_cluster;
     // нет спроса Ozon по кластерам — делить не по чему, остаётся как есть
     const sumAds=[...dem.values()].reduce((a,d)=>a+(Number(d.ads_cluster)||0),0), bw=BEST[p.product_id];
-    const dayDem=weekQ(bw,MODE())/7;
-    const kDem=(live&&MODE()!=='ads28'&&sumAds>0?dayDem/sumAds:1)*(live?1+boostOf(p)/100:1);
-    p.dem={sumAds,best:bw,k:kDem,mode:live?MODE():null};
+    const dayDem=weekQ(bw,MODE_FOR(p))/7;
+    const kDem=(live&&MODE_FOR(p)!=='ads28'&&sumAds>0?dayDem/sumAds:1)*(live?1+boostOf(p)/100:1);
+    p.dem={sumAds,best:bw,k:kDem,mode:live?MODE_FOR(p):null};
     for(const c of names){
       const lt=WLT[c], line=LINES.get(p.product_id+'|'+c), d=dem.get(c);
       const src=live||!line?{ads:live?(Number(d?.ads_cluster)||0)*kDem:0,av:live?d?.available||0:0,tr:live?d?.transit||0:0}:{ads:line.ads==null?null:Number(line.ads),av:line.available??null,tr:line.transit??null};
@@ -667,8 +665,8 @@ function renderTools(){
   document.getElementById('fBtn').classList.toggle('act',F!=='all'||DEV_ONLY);
 }
 function toggleFlt(e){ e.stopPropagation(); document.getElementById('fPop').classList.toggle('on'); }
-document.addEventListener('click',e=>{ document.getElementById('fPop')?.classList.remove('on'); if(e.target instanceof Element && !e.target.closest('.stepswrap')) stepPopClose(); });
-document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ document.getElementById('fPop')?.classList.remove('on'); stepPopClose(); } });
+document.addEventListener('click',()=>document.getElementById('fPop')?.classList.remove('on'));
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') document.getElementById('fPop')?.classList.remove('on'); });
 function render(){
   const st=ST();
   // кнопки шапки по стадии (16.12.2026, решение владельца): ⚙️ — с черновика; 📋 — с этапа закупщика (просмотр)
@@ -685,10 +683,8 @@ function render(){
     // вперёд: нет недели — создать; черновик — отправить закупщику; у закупщика — сводная заявка (согласование там); распределение — закрыть
     const act=!st?(i===0?'Настроить расчёт и создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Вернуть сюда':'';
     const cls=['step',i===stIdx?'on':i<stIdx?'done':'',act&&!back?'go':'',back?'back':'',moved&&(i===stIdx||(i<stIdx&&i>=was))?'pop':''].filter(Boolean).join(' ');
-    // 16.12.2026: щелчок по стадии открывает меню (готовность Илья/Ольга + действие); готовность видна строкой
-    return `<div class="${cls}" data-i="${i}" onclick="stepMenu(${i},this)" title="${esc(act||'Меню стадии: готовность менеджеров и действие')}">${i<stIdx?'✓ ':''}${s[1]}${st?readyMark(s[0]):''}</div>`;
+    return `<div class="${cls}" data-i="${i}"${act?` onclick="stepClick(${i},this)" title="${esc(act)}"`:''}>${i<stIdx?'✓ ':''}${s[1]}</div>`;
   }).join('');
-  if(STEP_I>=0) stepPopRender();
   document.getElementById('actions').innerHTML='';
   const dAt=DEM_AT?new Date(DEM_AT):null, old=dAt&&(Date.now()-dAt)>36*3600e3;
   // строка-пояснение над заявкой убрана 17.11.2026 (решение владельца): дата данных Ozon и товары без «в коробе» — в окне настроек; здесь — только тревога
@@ -717,8 +713,9 @@ function btSearch(v){ BT_Q=v; BT_PAGE=0; if(String(v).trim()) BT_MODE='prod'; re
 // листание по 5 строк — общий вид для сроков кластеров и групп товаров
 function pagerHtml(pg,pages,total,fn){ const nums=Array.from({length:pages},(_,i)=>i).filter(i=>pages<=9||i===0||i===pages-1||Math.abs(i-pg)<=2); let prev=-1; return `<div class="pager"><button ${pg?'':'disabled'} onclick="${fn}(${pg-1})" title="Назад">‹</button>${nums.map(i=>{const gap=i-prev>1?'<span>…</span>':''; prev=i; return gap+`<button class="${i===pg?'on':''}" onclick="${fn}(${i})">${i+1}</button>`;}).join('')}<button ${pg<pages-1?'':'disabled'} onclick="${fn}(${pg+1})" title="Вперёд">›</button><span>${pg*LT_PER+1}–${Math.min(total,(pg+1)*LT_PER)} из ${total}</span></div>`; }
 function ltPage(i){ LT_PAGE=i; renderLT(); }
-function openSet(){ SET_MODE=null; SET_BOOST=null; document.getElementById('setModal').classList.add('on'); renderLT(); }   // 16.12.2026: открытие — с сохранённых настроек
-function closeSet(){ if(SET_MODE!=null||SET_BOOST!=null){ SET_MODE=null; SET_BOOST=null; build(); render(); } document.getElementById('setModal').classList.remove('on'); }   // закрытие без «Сохранить» — откат
+function openSet(){ SET_BOOST=null; SMGR='m1'; document.getElementById('setModal').classList.add('on'); renderLT(); }   // открытие — с сохранённых настроек
+function closeSet(){ if(SET_BOOST!=null){ SET_BOOST=null; build(); render(); } document.getElementById('setModal').classList.remove('on'); }   // закрытие без «Сохранить» — откат
+function setMgr(m){ SMGR=m; renderLT(); }   // чей расчёт настраиваем (Илья/Ольга), 16.12.2026
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ const c=document.getElementById('corrModal'); if(c&&c.classList.contains('on')) closeCorr(); else closeSet(); } });
 function modeTotals(){
   const out={};
@@ -733,8 +730,10 @@ function renderLT(){
   const sb=document.getElementById('setSaveBtn'); if(sb) sb.style.display=live?'':'none';
   if(!document.getElementById('setModal').classList.contains('on')) return;
   const md=MODE(), mEd=HAS_MODE&&live, tot=live?modeTotals():null;
+  // 16.12.2026: чей расчёт настраиваем — методика и корректировка спроса у каждого менеджера свои (влияют только на его товары)
+  const mgrSwitch=`<div class="bmode"><span style="color:#94a3b8">Чей расчёт:</span>${['m1','m2'].map(m=>`<button class="btn2 ${SMGR===m?'on':''}"${live?'':' disabled'} onclick="setMgr('${m}')">${MGR[m]}</button>`).join('')}<span class="mute" style="font-size:.85em">— настройки влияют только на товары этого менеджера</span></div>`;
   const MD={auto:'Заказ по смеси трёх недель: 50% последней закрытой + 30% предыдущей + 20% двухнедельной давности. Если факт отклоняется от плана больше 10% — появится корректировка потребности месяца.',ads28:'Среднесуточные продажи кластера за 28 дней из API Ozon.',last1:'Последняя закрытая неделя товара; распределение по кластерам — в долях спроса Ozon.'};
-  let h=`<div class="ssec"><h4>Методика расчёта</h4>${HAS_MODE?'':'<div class="hint bad">Нужен SQL 2026-11-17_purchase_weeks_demand_mode.sql — до него только «как сейчас».</div>'}<div class="modes">`
+  let h=`<div class="ssec"><h4>Методика расчёта</h4>${mgrSwitch}${HAS_MODE?'':'<div class="hint bad">Нужен SQL 2026-11-17_purchase_weeks_demand_mode.sql — до него только «как сейчас».</div>'}<div class="modes">`
     +MODES.map(([k,t])=>`<div class="mcard${k===md?' on':''}${mEd?'':' dis'}" ${mEd&&k!==md?`onclick="setMode('${k}')"`:''}><div class="mt"><span class="mdot"></span>${t}</div><div class="md">${MD[k]}</div>${tot?`<div class="mv"><div><b>${nf.format(tot[k].box)}</b><span>коробов</span></div><div><b>${nf.format(Math.round(tot[k].pal*10)/10)}</b><span>паллет</span></div></div>`:''}</div>`).join('')
     +`</div>`;
   if(live){
@@ -742,10 +741,10 @@ function renderLT(){
     const bo=BOOST(), bEd=HAS_BOOST&&live, byG={}; MODEL.forEach(p=>{ const g=p.grp||'Без категории'; (byG[g]=byG[g]||[]).push(p); });
     let items;
     // порядок списка — стабильный, по названию группы / артикулу (16.12.2026: раньше по коробам, и список «прыгал» при движении ползунка)
-    if(BT_MODE==='grp') items=Object.keys(byG).sort((a,b)=>a.localeCompare(b,'ru')).map(g=>({key:g,name:esc(g),title:'',v:Number(bo[g])||0,box:S(byG[g],calcOf)}));
+    if(BT_MODE==='grp') items=Object.keys(byG).sort((a,b)=>a.localeCompare(b,'ru')).map(g=>({key:g,name:esc(g),title:'',v:Number(bo[SMGR+'|'+g])||0,box:S(byG[g],calcOf)}));
     else{ const q=BT_Q.trim().toLowerCase();
-      items=MODEL.filter(p=>!q||(p.offer_id||'').toLowerCase().includes(q)||(p.name||'').toLowerCase().includes(q)).sort((a,b)=>String(a.offer_id||'').localeCompare(String(b.offer_id||''))||(a.product_id-b.product_id))
-        .map(p=>{ const own=bo['p:'+p.product_id]; return {key:'p:'+p.product_id,name:esc(p.offer_id)+(own==null&&bo[p.grp]?` <span class="mute">· группа ${bo[p.grp]>0?'+':''}${bo[p.grp]}%</span>`:''),title:esc(p.name),v:Number(own)||0,box:calcOf(p)}; }); }
+      items=MODEL.filter(p=>mgrOf(p)===SMGR).filter(p=>!q||(p.offer_id||'').toLowerCase().includes(q)||(p.name||'').toLowerCase().includes(q)).sort((a,b)=>String(a.offer_id||'').localeCompare(String(b.offer_id||''))||(a.product_id-b.product_id))
+        .map(p=>{ const own=bo[SMGR+'|p:'+p.product_id], gv=bo[SMGR+'|'+p.grp]; return {key:'p:'+p.product_id,name:esc(p.offer_id)+(own==null&&gv?` <span class="mute">· группа ${gv>0?'+':''}${gv}%</span>`:''),title:esc(p.name),v:Number(own)||0,box:calcOf(p)}; }); }
     const pages=Math.max(1,Math.ceil(items.length/LT_PER)); BT_PAGE=Math.min(Math.max(0,BT_PAGE),pages-1);
     const pg=items.slice(BT_PAGE*LT_PER,BT_PAGE*LT_PER+LT_PER);
     h+=`<div class="boost">${HAS_BOOST?'':'<div class="hint bad">Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql — до него ползунки не сохраняются</div>'}`
@@ -1340,42 +1339,41 @@ async function addLT(c){
 function setBoost(g,v){
   v=Math.max(-100,Math.min(100,Math.round((Number(v)||0)/5)*5));   // 16.12.2026: ползунок спроса — и в минус
   const st=ST(); if(!HAS_BOOST||(st&&st!=='draft')) return;
-  const nb={...BOOST()}; if(v) nb[g]=v; else delete nb[g];
+  const nb={...BOOST()}, k=SMGR+'|'+g; if(v) nb[k]=v; else delete nb[k];
   if(!st){ BOOST_NEW=nb; build(); render(); return; }
-  SET_BOOST=nb; build(); render();   // 16.12.2026: применяется только по «Сохранить»
+  SET_BOOST=nb; build(); render();   // 16.12.2026: спрос менеджера, применяется по «Сохранить»
 }
 // «Сохранить» в настройках (16.12.2026): до черновика — создать заявку, в черновике — сохранить расчёт и закрыть
 async function setSave(){
   const st=ST();
   if(!st){ await createWeek(); if(WEEKS[WEEK]) closeSet(); return; }
   if(st!=='draft'){ closeSet(); return; }
-  const md=SET_MODE, bo=SET_BOOST;
-  // 16.12.2026 (вариант 3): если методика/спрос меняются И есть ручные правки по кластерам — спрашиваем, пересчитывать ли заявку
-  const curMode=WEEKS[WEEK]?WEEKS[WEEK].demand_mode:MODE_NEW, curBoost=WEEKS[WEEK]?WEEKS[WEEK].demand_boost:BOOST_NEW;
-  const changed=(md!=null&&md!==curMode)||(bo!=null&&JSON.stringify(bo||{})!==JSON.stringify(curBoost||{}));
+  const bo=SET_BOOST;   // 16.12.2026: методика и спрос — в одном словаре недели (demand_boost), ключи «m1|…» / «m2|…»
+  const cur=WEEKS[WEEK]?WEEKS[WEEK].demand_boost:BOOST_NEW;
+  const changed=bo!=null&&JSON.stringify(bo||{})!==JSON.stringify(cur||{});
   let resetMan=false;
   if(changed && MODEL.some(p=>p.rows.some(r=>r.manual)))
     resetMan=confirm('Методика/спрос изменились, а в заявке есть ручные правки по кластерам.\n\nОК — пересчитать заявку по новому расчёту (ручные правки сбросятся).\nОтмена — оставить ручные правки как есть.');
   try{
-    await patchWeek({...(HAS_MODE&&md!=null?{demand_mode:md}:{}),...(HAS_BOOST&&bo!=null?{demand_boost:bo}:{})});
-    if(WEEKS[WEEK]){ if(md!=null) WEEKS[WEEK].demand_mode=md; if(bo!=null) WEEKS[WEEK].demand_boost=bo; }
+    await patchWeek({demand_boost:bo!=null?bo:BOOST()});
+    if(WEEKS[WEEK]&&bo!=null) WEEKS[WEEK].demand_boost=bo;
     if(resetMan){
-      SET_MODE=null; SET_BOOST=null; build();                    // расчёт уже с новыми настройками
+      SET_BOOST=null; build();                                   // расчёт уже с новыми настройками
       const now=new Date().toISOString(), rows=[];
       MODEL.forEach(p=>p.rows.forEach(r=>{ if(r.manual) rows.push(lineRow(p,r,{requested_boxes:r.calc||0,calc_boxes:r.calc,updated_at:now})); }));
       if(rows.length) await upsert('purchase_lines',rows,'week,product_id,cluster');
     }
   }catch(e){fail(e);}
-  SET_MODE=null; SET_BOOST=null;
+  SET_BOOST=null;
   closeSet();
   if(resetMan) await loadWeek(); else { build(); render(); }
 }
 async function setMode(v){
   if(!HAS_MODE) return;
   const st=ST();
-  if(!st){ MODE_NEW=v; build(); render(); return; }
+  if(!st){ BOOST_NEW={...BOOST_NEW,[SMGR+'|mode']:v}; build(); render(); return; }
   if(st!=='draft') return;
-  SET_MODE=v; build(); render();   // 16.12.2026: применяется только по «Сохранить»
+  SET_BOOST={...BOOST(), [SMGR+'|mode']:v}; build(); render();   // 16.12.2026: методика менеджера, применяется по «Сохранить»
 }
 // создание недели-черновика с текущими настройками (16.12.2026: без confirm — вызывается «Сохранить» в настройках)
 async function createWeek(){
@@ -1389,7 +1387,6 @@ async function createWeek(){
 }
 async function nextStage(){
   const st=ST(), err=document.getElementById('err'); err.textContent='';
-  if(st&&st!=='at_buyer'&&!bothReady(st)){ err.textContent='Стадия готова, когда отметятся оба — Илья и Ольга'; return; }   // 16.12.2026
   try{
     if(st==='draft'){
       // 16.12.2026: вместо немедленной отправки открываем окно корректировки; отправка — кнопкой «Сохранить» в окне
@@ -1417,43 +1414,12 @@ async function submitDraft(){
   await upsert('purchase_lines',rows,'week,product_id,cluster');
   await patchWeek({status:'at_buyer',submitted_at:now});
 }
-// ===== меню стадии: готовность менеджеров и действие (16.12.2026, решение владельца) =====
-// Стадия готова, когда по ней отметились оба (Илья и Ольга); перевод стадии доступен только тогда.
-let STEP_I=-1;
-const stageReady=()=>{ const w=WEEKS[WEEK]; return (w&&w.stage_ready)||{}; };
-const bothReady=sk=>{ const r=stageReady()[sk]||{}; return !!(r.m1&&r.m2); };
-const readyMark=sk=>{ const r=stageReady()[sk]||{}; return `<span class="stw">Илья ${r.m1?'✓':'—'} · Ольга ${r.m2?'✓':'—'}</span>`; };
-function stepPopClose(){ const p=document.getElementById('stepPop'); if(p) p.classList.remove('on'); STEP_I=-1; }
-function stepMenu(i){ const p=document.getElementById('stepPop'); if(!p) return; if(p.classList.contains('on')&&STEP_I===i){ stepPopClose(); return; } STEP_I=i; stepPopRender(); }
-function stepPopRender(){
-  const pop=document.getElementById('stepPop'); if(!pop||STEP_I<0) return;
-  const i=STEP_I, st=ST(), cur=st?STAGES.findIndex(s=>s[0]===st):-1, sk=STAGES[i][0], r=stageReady()[sk]||{};
-  const fwd=i===cur+1, back=i<cur, none=!st&&i===0;
-  const act=none?'Настроить расчёт и создать заявку':fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Вернуть сюда':'';
-  const gate=fwd&&st&&st!=='at_buyer'?bothReady(st):true;
-  const rq=st?'':' disabled title="Сначала создайте заявку"', rqSql=HAS_READY?'':' disabled title="Нужен SQL 2026-12-16_purchase_weeks_stage_ready.sql"';
-  pop.innerHTML=`<div class="spt">${esc(STAGES[i][1])}</div>`
-    +['m1','m2'].map(m=>`<div class="spr"><b>${MGR[m]}</b><button class="btn2${r[m]?' on':''}"${rq||rqSql} onclick="toggleReady('${sk}','${m}')">${r[m]?'✓ готов':'отметить готовность'}</button></div>`).join('')
-    +`<div class="spr"><b>Настройки расчёта</b><button class="btn2"${rq} onclick="stepSet('m1')">⚙️ Илья</button><button class="btn2"${rq} onclick="stepSet('m2')">⚙️ Ольга</button></div>`
-    +(act?`<div class="spa"><button class="btn2"${gate?'':' disabled title="Стадия готова, когда отметятся оба — Илья и Ольга"'} onclick="stepGo(${i})">${esc(act)}</button></div>`:'');
-  pop.classList.add('on');
-}
-async function toggleReady(sk,m){
-  const w=WEEKS[WEEK]; if(!w||!HAS_READY) return;
-  const all={...(w.stage_ready||{})}, cur={...(all[sk]||{})}; cur[m]=!cur[m];
-  if(!cur.m1&&!cur.m2) delete all[sk]; else all[sk]=cur;
-  try{ await patchWeek({stage_ready:all}); w.stage_ready=all; }catch(e){fail(e);}
-  stepPopRender(); render();
-}
-function stepSet(m){ F=m; render(); stepPopClose(); openSet(); }   // настройки «как Илья / Ольга» (фильтр на его товары)
-function stepGo(i){ stepPopClose(); stepAct(i, document.querySelector('#steps [data-i="'+i+'"]')); }
-async function stepAct(i,el){
+async function stepClick(i,el){
   const st=ST(), cur=st?STAGES.findIndex(s=>s[0]===st):-1;
-  if(!st){ if(i===0) return openSet(); return; }   // «Заявка менеджера» открывает настройки; черновик создаёт «Сохранить»
+  if(!st){ if(i===0) return openSet(); return; }   // 16.12.2026: «Заявка менеджера» открывает настройки; черновик создаёт «Сохранить»
   if(i===cur+1&&st==='at_buyer'){ window.open(SUPPLY_URL,'_blank'); return; }
-  if(i===cur+1&&!bothReady(st)){ document.getElementById('err').textContent='Стадия готова, когда отметятся оба — Илья и Ольга'; return; }
-  if(el) el.classList.add('busy');
-  try{ if(i===cur+1) await nextStage(); else if(i<cur) await prevStage(i); }finally{ if(el) el.classList.remove('busy'); }
+  el.classList.add('busy');
+  try{ if(i===cur+1) await nextStage(); else if(i<cur) await prevStage(i); }finally{ el.classList.remove('busy'); }
 }
 async function prevStage(to){
   const i=STAGES.findIndex(s=>s[0]===ST()); if(i<=0) return;
