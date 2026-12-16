@@ -196,14 +196,14 @@
  table.corr tr.grp{cursor:pointer}
  table.corr tr.grp td{background:rgba(120,166,199,.08);font-weight:600}
  table.corr tr.grp:hover td{background:rgba(120,166,199,.14)}
- .corract{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
- /* две таблицы рядом и перетаскивание строк (16.12.2026) */
+ .corract{display:flex;align-items:center;gap:8px;margin-top:14px}
+ /* две таблицы рядом, скролл и перетаскивание строк (16.12.2026) */
  .corrWrap{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
- .corrCol{min-width:0;border-radius:10px;transition:background .15s}
- .corrHead{font-size:1.02em;color:#544273;margin:0 0 4px}.corrHead.stop{color:#E33D78}
- .corrCol .hint{font-size:.85em;color:#94a3b8;margin:0 0 8px;min-height:2.4em}
+ .corrCol{min-width:0;display:flex;flex-direction:column;border-radius:10px;transition:background .15s}
+ .corrHead{font-size:1.02em;color:#544273;margin:0 0 6px}.corrHead.stop{color:#E33D78}
  .corrEmpty{padding:18px;text-align:center;border:1px dashed #cbd5e1;border-radius:10px}
- .corrReset{margin-left:auto}
+ .corrScroll{overflow:auto;max-height:min(62vh,600px);border-radius:10px}
+ table.corr thead th{position:sticky;top:0;z-index:1;background:#eff4f8}
  table.corr tr.item{cursor:grab}
  table.corr tr.item.dragging{opacity:.4}
  .corrCol.dropOn{background:rgba(227,61,120,.06);outline:2px dashed #E33D78;outline-offset:4px}
@@ -343,7 +343,7 @@
     <div class="smodal" id="corrModal" onclick="if(event.target===this)closeCorr()">
       <div class="spanel corrpanel" role="dialog" aria-label="Корректировка потребности месяца">
         <div class="shead"><div><div class="stitle">📋 Корректировка потребности месяца</div><div class="ssub" id="corrSub"></div></div><button class="sx" onclick="closeCorr()" title="Закрыть (Esc)">✕</button></div>
-        <div class="sbody"><div id="corrBody"></div><div class="corract"><button class="btn2" id="corrStopBtn" onclick="exportCorr('stop')">⬇ Excel — тормозить</button><button class="btn2" onclick="exportCorr('main')">⬇ Excel</button></div></div>
+        <div class="sbody"><div id="corrBody"></div><div class="corract"><button class="btn2" id="corrResetBtn" onclick="corrReset()">↺ Вернуть по фильтру</button><span style="flex:1"></span><button class="btn2" id="corrStopBtn" onclick="exportCorr('stop')">⬇ Excel — тормозить</button><button class="btn2" onclick="exportCorr('main')">⬇ Excel</button></div></div>
       </div>
     </div>
 
@@ -985,12 +985,10 @@ function correctionModel(){
   return CORR;
 }
 function closeCorr(){ document.getElementById('corrModal').classList.remove('on'); document.getElementById('setModal').classList.add('on'); }
-// вид формы (14.12.2026): «Группа» — дерево как в «Сводном отчёте»: категория → группа перчаток (модель + цвет) → артикул; «Товар» — плоский список
-let CORR_GRP=(()=>{try{return (localStorage.getItem('ba_corr_view')||'grp')!=='prod'}catch(e){return true}})();
+// вид формы (14.12.2026; 16.12.2026 — оставлен только «Группа», решение владельца): дерево категория → группа перчаток (модель + цвет) → артикул
 const CORR_OPEN=new Set();   // раскрытые узлы — по щелчку (как SUM_FAM_OPEN в «Сводном отчёте»); по умолчанию всё свёрнуто
 let CORR_KEYS=[];            // ключи узлов текущей отрисовки — в onclick передаётся номер (в названии категории могут быть кавычки)
 function corrToggleNode(i){ const k=CORR_KEYS[i]; if(k==null) return; CORR_OPEN.has(k)?CORR_OPEN.delete(k):CORR_OPEN.add(k); renderCorr(); }
-function corrToggle(v){ CORR_GRP=v==='grp'; try{localStorage.setItem('ba_corr_view',v)}catch(e){} renderCorr(); }
 // группа перчаток — модель + цвет (+ фасовка): то же правило, что в «Сводном отчёте» (gloveFamily, главная)
 const GLV_COLORS=new Set(['BLK','BLU','PNK','GRY','YLW','PUR','CLR','WHT','GRN','RED','ORG','BRN','BEG']);
 function gloveFamily(offer){
@@ -1036,16 +1034,11 @@ function corrNode(n,dp){
     +`<td class="n">${nf.format(w)}</td><td class="n">${nf.format(b)}</td><td class="n ${cls}">${(d>0?'+':'')+nf.format(d)}</td>${rubCell(sumRub(n.items))}${marCell(sumMar(n.items))}${pctCell(nodePct(n.items))}</tr>`
     +(on&&n.kids?n.kids.map(k=>corrNode(k,dp+1)).join(''):'');
 }
-function corrRow(c){
-  const cls=c.diff>0?'bad':c.diff<0?'ok':'';
-  return `<tr class="item${c.moved?' moved':''}" draggable="true" data-pid="${c.pid}" title="Перетащите в другую таблицу"><td>${esc(c.offer_id)}${corrMoveMark(c)}</td><td class="n">${nf.format(c.was)}</td><td class="n">${nf.format(c.became)}</td><td class="n ${cls}">${(c.diff>0?'+':'')+nf.format(c.diff)}</td>${rubCell(c.rub)}${marCell(c.mar)}${pctCell(c.pct)}</tr>`;
-}
-// одна таблица корректировки; pfx — префикс ключей узлов, dl — имя списка (для перетаскивания)
+// одна таблица корректировки (вид — дерево «Группа»); pfx — префикс ключей узлов, dl — имя списка (для перетаскивания)
 function corrTableHtml(list,pfx,dl){
-  const rows=CORR_GRP?corrTree(list,pfx).map(n=>corrNode(n,0)).join('')
-    :list.slice().sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)||a.offer_id.localeCompare(b.offer_id)).map(corrRow).join('');
+  const rows=corrTree(list,pfx).map(n=>corrNode(n,0)).join('');
   return `<table class="corr" data-list="${dl}"><colgroup><col style="width:26%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.35%"></colgroup>`
-    +`<thead><tr><th>${CORR_GRP?'Категория / группа / артикул':'Артикул'}</th><th class="n">Согласовано, кор.</th><th class="n">Прогноз, кор.</th><th class="n">Разница, кор.</th><th class="n" title="Разница в коробах × себестоимость короба (product_prices)">Разница, ₽</th><th class="n" title="Маржа с разницы: разница × шт/кор × маржа на единицу (недельные факты CF)">Маржа, ₽</th><th class="n" title="Маржинальность единицы: перчатки — группа модель+цвет, остальное — товар; средняя за неделю по CF (Σмаржа÷ΣGMV). Ниже 7% — сверхплан не берём.">Маржинальность, %</th></tr></thead><tbody>${rows}</tbody></table>`;
+    +`<thead><tr><th>Категория / группа / артикул</th><th class="n">Согласовано, кор.</th><th class="n">Прогноз, кор.</th><th class="n">Разница, кор.</th><th class="n" title="Разница в коробах × себестоимость короба (product_prices)">Разница, ₽</th><th class="n" title="Маржа с разницы: разница × шт/кор × маржа на единицу (недельные факты CF)">Маржа, ₽</th><th class="n" title="Маржинальность единицы: перчатки — группа модель+цвет, остальное — товар; средняя за неделю по CF (Σмаржа÷ΣGMV). Ниже 7% — сверхплан не берём.">Маржинальность, %</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 // перетаскивание позиций между таблицами (16.12.2026): базовая раскладка — фильтр, ручная важнее
 function corrReset(){ CORR_MOVE={}; correctionModel(); renderCorr(); }
@@ -1068,14 +1061,13 @@ function renderCorr(){
   if(!CORR.length&&!CORR_STOP.length){ body.innerHTML='<div class="mute">Нет позиций для корректировки.</div>'; return; }
   CORR_KEYS=[];
   const nm=Object.keys(CORR_MOVE).length;
-  const tog=`<div class="bmode"><button class="btn2 ${CORR_GRP?'on':''}" onclick="corrToggle('grp')">Группа</button><button class="btn2 ${CORR_GRP?'':'on'}" onclick="corrToggle('prod')">Товар</button>`
-    +(nm?`<button class="btn2 corrReset" onclick="corrReset()" title="Вернуть базовое распределение по фильтру">↺ Вернуть по фильтру (${nm})</button>`:'')+`</div>`;
-  const col=(dl,head,list,pfx)=>`<div class="corrCol" data-list="${dl}">${head}${list.length?corrTableHtml(list,pfx,dl):'<div class="mute corrEmpty">Пусто — перетащите позиции сюда</div>'}</div>`;
-  let h=tog+'<div class="corrWrap">';
-  h+=col('keep',`<div class="corrHead">Корректировка (${CORR.length})</div>`,CORR,'');
-  h+=col('stop',`<div class="corrHead stop">🚫 На торможение (${CORR_STOP.length})</div><div class="hint">Нужен сверхплан (разница > 0), но маржинальность ниже ${CORR_MAR_MIN}%. Перетащите строку в другую таблицу, чтобы поправить вручную.</div>`,CORR_STOP,'s:');
-  h+='</div>';
-  body.innerHTML=h; corrBindDnd();
+  const rb=document.getElementById('corrResetBtn'); if(rb){ rb.style.display=nm?'':'none'; rb.textContent=`↺ Вернуть по фильтру (${nm})`; }
+  const col=(dl,head,list,pfx)=>`<div class="corrCol" data-list="${dl}"><div class="corrHead${dl==='stop'?' stop':''}">${head}</div>${list.length?`<div class="corrScroll">${corrTableHtml(list,pfx,dl)}</div>`:'<div class="mute corrEmpty">Пусто — перетащите позиции сюда</div>'}</div>`;
+  body.innerHTML='<div class="corrWrap">'
+    +col('keep',`Корректировка (${CORR.length})`,CORR,'')
+    +col('stop',`🚫 На торможение (${CORR_STOP.length})`,CORR_STOP,'s:')
+    +'</div>';
+  corrBindDnd();
 }
 function openCorr(){
   renderCorr();
