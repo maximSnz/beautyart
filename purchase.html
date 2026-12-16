@@ -1474,9 +1474,11 @@ function stepPopRender(){
   // 16.12.2026: в меню «Заявка менеджера» и «Закупщик» — только по кнопке на менеджера; «дополнительной» общей кнопки нет
   const act=back?'↩ Вернуть сюда':(!st||(st==='draft'&&i===1))?'':(st==='at_buyer'&&fwd?'Согласование — в сводной заявке ↗':(fwd&&STAGE_BTN[st]?STAGE_BTN[st]+' →':''));
   const rq=HAS_BOOST?'':' disabled title="Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql"';
-  // 16.12.2026: у каждого этапа своё меню — «Создать заявку» под «Заявкой менеджера», «Отправить закупщику» под «Закупщиком»
-  const rowCreate=m=>`<div class="spr"><b>${MGR[m]}</b>`+(createdOf(m)?`<span class="done">✓ заявка создана</span>`:`<button class="btn2"${rq} onclick="openSetFor('${m}')">Создать заявку</button>`)+`</div>`;
-  const rowSend=m=>`<div class="spr"><b>${MGR[m]}</b>`+(createdOf(m)?(sentOf(m)?`<span class="done">✓ отправлено</span>`:`<button class="btn2"${rq} onclick="sendPart('${m}')">Отправить закупщику</button>`):`<span class="mute">заявка не создана</span>`)+`</div>`;
+  // 16.12.2026: у каждого этапа своё меню — «Создать заявку» под «Заявкой менеджера», «Отправить закупщику» под «Закупщиком»;
+  // в пройденных стадиях (не черновик) заявка уже создана и отправлена — показываем отметки, а не кнопки
+  const made=m=>createdOf(m)||!!(st&&st!=='draft'), sent=m=>sentOf(m)||!!(st&&st!=='draft');
+  const rowCreate=m=>`<div class="spr"><b>${MGR[m]}</b>`+(made(m)?`<span class="done">✓ заявка создана</span>`:`<button class="btn2"${rq} onclick="openSetFor('${m}')">Создать заявку</button>`)+`</div>`;
+  const rowSend=m=>`<div class="spr"><b>${MGR[m]}</b>`+(made(m)?(sent(m)?`<span class="done">✓ отправлено</span>`:`<button class="btn2"${rq} onclick="sendPart('${m}')">Отправить закупщику</button>`):`<span class="mute">заявка не создана</span>`)+`</div>`;
   const rows=i===0?['m1','m2'].map(rowCreate).join(''):(i===1?['m1','m2'].map(rowSend).join(''):'');
   pop.innerHTML=`<div class="spt">${esc(STAGES[i][1])}</div>`+rows+(act?`<div class="spa"><button class="btn2" onclick="stepGo(${i})">${esc(act)}</button></div>`:'');
   pop.classList.add('on');
