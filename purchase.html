@@ -616,8 +616,9 @@ function build(){
   const st=ST(), live=!st||st==='draft';
   // неделя перенесена из Google Sheets (строки без снимка): недостающие кластеры не дополняем расчётом
   const imported=[...LINES.values()].some(l=>l.ads==null);
-  const rm=reqMgrs();   // 16.12.2026: только товары менеджеров, создавших заявку (null — все)
-  MODEL=(rm?PROD.filter(p=>rm.has(p.m)):PROD).filter(p=>!(live&&EXCL.has(p.product_id))).map(p=>{
+  // 16.12.2026: в заявке — товары создавших заявку; пока её настраивают (открыто окно настроек) — плюс товары того, чей расчёт настраиваем
+  const rm=reqMgrs(), setOpen=(()=>{ try{ return document.getElementById('setModal').classList.contains('on'); }catch(e){ return false; } })();
+  MODEL=(rm===null?PROD:PROD.filter(p=>rm.has(p.m)||(setOpen&&p.m===SMGR))).filter(p=>!(live&&EXCL.has(p.product_id))).map(p=>{
     const dem=DEM.get(p.product_id)||new Map();
     const names=new Set([...dem.keys()]);
     LINES.forEach((l,k)=>{ if(l.product_id===p.product_id) names.add(l.cluster); });
