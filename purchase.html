@@ -107,6 +107,16 @@
  .toolbar .btn2:hover{transform:translateY(-2px);box-shadow:0 6px 14px rgba(227,61,120,.2)}
  .toolbar .btn2:active{transform:translateY(0);box-shadow:none}
  @media (prefers-reduced-motion:reduce){.toolbar .btn2{transition:none}.toolbar .btn2:hover{transform:none}}
+ .stepswrap{position:relative}
+ .stepPop{position:absolute;z-index:40;top:100%;left:0;margin-top:6px;background:#fff;border:1px solid rgba(84,66,115,.15);border-radius:12px;box-shadow:0 12px 28px rgba(28,13,46,.18);padding:10px 12px;min-width:300px;display:none}
+ .stepPop.on{display:block}
+ .stepPop .spt{font-size:.85em;color:#94a3b8;margin:0 0 8px}
+ .stepPop .spr{display:flex;align-items:center;gap:8px;padding:4px 0}
+ .stepPop .spr b{flex:1;font-weight:normal;color:#1C0D2E}
+ .stepPop .btn2[disabled]{opacity:.45;cursor:default}
+ .stepPop .done{color:#22c55e}
+ .stepPop .spa{margin-top:8px;border-top:1px solid rgba(84,66,115,.1);padding-top:8px;display:flex;justify-content:flex-end}
+ .step .stw{display:block;font-size:.78em;color:#94a3b8;margin-top:3px}
  .steps{display:flex;gap:6px;margin:4px 0 10px;flex-wrap:wrap}
  .step{flex:1;min-width:150px;padding:8px 10px;border-radius:10px;background:#f8f9fb;border:2px solid rgba(84,66,115,.1);color:#94a3b8;font-size:.9em}
  .step.on{border-color:#E33D78;color:#1C0D2E;background:linear-gradient(90deg,rgba(120,166,199,.15),rgba(227,61,120,.12))}
@@ -333,7 +343,7 @@
       <span style="flex:1"></span>
       <span id="actions"></span>
     </div>
-    <div class="steps" id="steps"></div>
+    <div class="stepswrap"><div class="steps" id="steps"></div><div class="stepPop" id="stepPop"></div></div>
 
 
     <div class="cards" id="cards"></div>
@@ -606,7 +616,8 @@ function build(){
   const st=ST(), live=!st||st==='draft';
   // неделя перенесена из Google Sheets (строки без снимка): недостающие кластеры не дополняем расчётом
   const imported=[...LINES.values()].some(l=>l.ads==null);
-  MODEL=PROD.filter(p=>!(live&&EXCL.has(p.product_id))).map(p=>{
+  const rm=reqMgrs();   // 16.12.2026: только товары менеджеров, создавших заявку (null — все)
+  MODEL=(rm?PROD.filter(p=>rm.has(p.m)):PROD).filter(p=>!(live&&EXCL.has(p.product_id))).map(p=>{
     const dem=DEM.get(p.product_id)||new Map();
     const names=new Set([...dem.keys()]);
     LINES.forEach((l,k)=>{ if(l.product_id===p.product_id) names.add(l.cluster); });
@@ -665,8 +676,8 @@ function renderTools(){
   document.getElementById('fBtn').classList.toggle('act',F!=='all'||DEV_ONLY);
 }
 function toggleFlt(e){ e.stopPropagation(); document.getElementById('fPop').classList.toggle('on'); }
-document.addEventListener('click',()=>document.getElementById('fPop')?.classList.remove('on'));
-document.addEventListener('keydown',e=>{ if(e.key==='Escape') document.getElementById('fPop')?.classList.remove('on'); });
+document.addEventListener('click',e=>{ document.getElementById('fPop')?.classList.remove('on'); if(e.target instanceof Element && !e.target.closest('.stepswrap')) stepPopClose(); });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ document.getElementById('fPop')?.classList.remove('on'); stepPopClose(); } });
 function render(){
   const st=ST();
   // кнопки шапки по стадии (16.12.2026, решение владельца): ⚙️ — с черновика; 📋 — с этапа закупщика (просмотр)
@@ -683,8 +694,10 @@ function render(){
     // вперёд: нет недели — создать; черновик — отправить закупщику; у закупщика — сводная заявка (согласование там); распределение — закрыть
     const act=!st?(i===0?'Настроить расчёт и создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Вернуть сюда':'';
     const cls=['step',i===stIdx?'on':i<stIdx?'done':'',act&&!back?'go':'',back?'back':'',moved&&(i===stIdx||(i<stIdx&&i>=was))?'pop':''].filter(Boolean).join(' ');
-    return `<div class="${cls}" data-i="${i}"${act?` onclick="stepClick(${i},this)" title="${esc(act)}"`:''}>${i<stIdx?'✓ ':''}${s[1]}</div>`;
+    // 16.12.2026: щелчок по стадии — меню (заявка каждого менеджера + действие); заявки создаются автономно
+    return `<div class="${cls}" data-i="${i}" onclick="stepMenu(${i})" title="${esc(act||'Меню стадии')}">${i<stIdx?'✓ ':''}${s[1]}${!st||i===0?reqMark():''}</div>`;
   }).join('');
+  if(STEP_I>=0) stepPopRender();
   document.getElementById('actions').innerHTML='';
   const dAt=DEM_AT?new Date(DEM_AT):null, old=dAt&&(Date.now()-dAt)>36*3600e3;
   // строка-пояснение над заявкой убрана 17.11.2026 (решение владельца): дата данных Ozon и товары без «в коробе» — в окне настроек; здесь — только тревога
@@ -713,7 +726,7 @@ function btSearch(v){ BT_Q=v; BT_PAGE=0; if(String(v).trim()) BT_MODE='prod'; re
 // листание по 5 строк — общий вид для сроков кластеров и групп товаров
 function pagerHtml(pg,pages,total,fn){ const nums=Array.from({length:pages},(_,i)=>i).filter(i=>pages<=9||i===0||i===pages-1||Math.abs(i-pg)<=2); let prev=-1; return `<div class="pager"><button ${pg?'':'disabled'} onclick="${fn}(${pg-1})" title="Назад">‹</button>${nums.map(i=>{const gap=i-prev>1?'<span>…</span>':''; prev=i; return gap+`<button class="${i===pg?'on':''}" onclick="${fn}(${i})">${i+1}</button>`;}).join('')}<button ${pg<pages-1?'':'disabled'} onclick="${fn}(${pg+1})" title="Вперёд">›</button><span>${pg*LT_PER+1}–${Math.min(total,(pg+1)*LT_PER)} из ${total}</span></div>`; }
 function ltPage(i){ LT_PAGE=i; renderLT(); }
-function openSet(){ SET_BOOST=null; SMGR='m1'; document.getElementById('setModal').classList.add('on'); renderLT(); }   // открытие — с сохранённых настроек
+function openSet(){ SET_BOOST=null; SMGR=createdOf('m1')?'m1':(createdOf('m2')?'m2':'m1'); document.getElementById('setModal').classList.add('on'); renderLT(); }   // настройки — для тех, кто создал заявку (16.12.2026)
 function closeSet(){ if(SET_BOOST!=null){ SET_BOOST=null; build(); render(); } document.getElementById('setModal').classList.remove('on'); }   // закрытие без «Сохранить» — откат
 function setMgr(m){ SMGR=m; renderLT(); }   // чей расчёт настраиваем (Илья/Ольга), 16.12.2026
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ const c=document.getElementById('corrModal'); if(c&&c.classList.contains('on')) closeCorr(); else closeSet(); } });
@@ -731,7 +744,7 @@ function renderLT(){
   if(!document.getElementById('setModal').classList.contains('on')) return;
   const md=MODE(), mEd=HAS_MODE&&live, tot=live?modeTotals():null;
   // 16.12.2026: чей расчёт настраиваем — методика и корректировка спроса у каждого менеджера свои (влияют только на его товары)
-  const mgrSwitch=`<div class="bmode"><span style="color:#94a3b8">Чей расчёт:</span>${['m1','m2'].map(m=>`<button class="btn2 ${SMGR===m?'on':''}"${live?'':' disabled'} onclick="setMgr('${m}')">${MGR[m]}</button>`).join('')}<span class="mute" style="font-size:.85em">— настройки влияют только на товары этого менеджера</span></div>`;
+  const mgrSwitch=`<div class="bmode"><span style="color:#94a3b8">Чей расчёт:</span>${['m1','m2'].filter(m=>createdOf(m)).map(m=>`<button class="btn2 ${SMGR===m?'on':''}"${live?'':' disabled'} onclick="setMgr('${m}')">${MGR[m]}</button>`).join('')||'<span class="mute">заявка не создана</span>'}<span class="mute" style="font-size:.85em">— настройки влияют только на товары того, кто создал заявку</span></div>`;
   const MD={auto:'Заказ по смеси трёх недель: 50% последней закрытой + 30% предыдущей + 20% двухнедельной давности. Если факт отклоняется от плана больше 10% — появится корректировка потребности месяца.',ads28:'Среднесуточные продажи кластера за 28 дней из API Ozon.',last1:'Последняя закрытая неделя товара; распределение по кластерам — в долях спроса Ozon.'};
   let h=`<div class="ssec"><h4>Методика расчёта</h4>${mgrSwitch}${HAS_MODE?'':'<div class="hint bad">Нужен SQL 2026-11-17_purchase_weeks_demand_mode.sql — до него только «как сейчас».</div>'}<div class="modes">`
     +MODES.map(([k,t])=>`<div class="mcard${k===md?' on':''}${mEd?'':' dis'}" ${mEd&&k!==md?`onclick="setMode('${k}')"`:''}><div class="mt"><span class="mdot"></span>${t}</div><div class="md">${MD[k]}</div>${tot?`<div class="mv"><div><b>${nf.format(tot[k].box)}</b><span>коробов</span></div><div><b>${nf.format(Math.round(tot[k].pal*10)/10)}</b><span>паллет</span></div></div>`:''}</div>`).join('')
@@ -1387,6 +1400,7 @@ async function createWeek(){
 }
 async function nextStage(){
   const st=ST(), err=document.getElementById('err'); err.textContent='';
+  if(st==='draft'&&!bothCreated()){ err.textContent='Этап завершён, когда созданы обе заявки — Илья и Ольга'; return; }   // 16.12.2026
   try{
     if(st==='draft'){
       // 16.12.2026: вместо немедленной отправки открываем окно корректировки; отправка — кнопкой «Сохранить» в окне
@@ -1414,12 +1428,45 @@ async function submitDraft(){
   await upsert('purchase_lines',rows,'week,product_id,cluster');
   await patchWeek({status:'at_buyer',submitted_at:now});
 }
-async function stepClick(i,el){
+// ===== меню стадии: заявка каждого менеджера создаётся автономно (16.12.2026, решение владельца) =====
+// Флаг «заявка создана» — в неделе: demand_boost['m1|created'] / ['m2|created']; пока обе заявки не созданы, этап не считается пройденным.
+let STEP_I=-1;
+const createdOf=m=>{ const w=WEEKS[WEEK]; return !!(w&&w.demand_boost&&w.demand_boost[m+'|created']); };
+const bothCreated=()=>createdOf('m1')&&createdOf('m2');
+// в заявке участвуют только товары тех, чья заявка создана; null — старая неделя без деления (все товары), или недели ещё нет
+const reqMgrs=()=>{ const w=WEEKS[WEEK]; if(!w) return null; const b=w.demand_boost||{};
+  if(!('m1|created' in b)&&!('m2|created' in b)) return null; const s=new Set(); if(b['m1|created'])s.add('m1'); if(b['m2|created'])s.add('m2'); return s; };
+const reqMark=()=>`<span class="stw">Илья ${createdOf('m1')?'✓':'—'} · Ольга ${createdOf('m2')?'✓':'—'}</span>`;
+function stepPopClose(){ const p=document.getElementById('stepPop'); if(p) p.classList.remove('on'); STEP_I=-1; }
+function stepMenu(i){ const p=document.getElementById('stepPop'); if(!p) return; if(p.classList.contains('on')&&STEP_I===i){ stepPopClose(); return; } STEP_I=i; stepPopRender(); }
+function stepPopRender(){
+  const pop=document.getElementById('stepPop'); if(!pop||STEP_I<0) return;
+  const i=STEP_I, st=ST(), cur=st?STAGES.findIndex(s=>s[0]===st):-1;
+  const fwd=i===cur+1, back=i<cur, canCreate=!st||st==='draft';
+  const act=!st?(i===0&&bothCreated()?'Отправить закупщику →':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':st==='draft'?(bothCreated()?'Отправить закупщику →':''):STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Вернуть сюда':'';
+  const rq=HAS_BOOST?'':' disabled title="Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql"';
+  pop.innerHTML=`<div class="spt">${esc(STAGES[i][1])}</div>`
+    +(canCreate?['m1','m2'].map(m=>`<div class="spr"><b>${MGR[m]}</b>${createdOf(m)?`<span class="done">✓ заявка создана</span>`:`<button class="btn2"${rq} onclick="createReq('${m}')">Создать заявку</button>`}</div>`).join(''):'')
+    +(act?`<div class="spa"><button class="btn2" onclick="stepGo(${i})">${esc(act)}</button></div>`:(fwd&&st==='draft'?`<div class="spa"><span class="spt" style="margin:0">Этап завершён, когда созданы обе заявки</span></div>`:''));
+  pop.classList.add('on');
+}
+async function createReq(m){
+  const err=document.getElementById('err'); err.textContent='';
+  if(!HAS_BOOST){ err.textContent='Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql'; return; }
+  if(!WEEKS[WEEK]) await createWeek();                     // первая заявка создаёт неделю-черновик
+  const w=WEEKS[WEEK]; if(!w) return;
+  if(createdOf(m)){ stepPopClose(); return; }
+  try{ const nb={...(w.demand_boost||{}), [m+'|created']:true}; await patchWeek({demand_boost:nb}); w.demand_boost=nb; }catch(e){fail(e);}
+  stepPopClose(); await loadWeek();
+}
+function stepGo(i){ stepPopClose(); stepAct(i, document.querySelector('#steps [data-i="'+i+'"]')); }
+async function stepAct(i,el){
   const st=ST(), cur=st?STAGES.findIndex(s=>s[0]===st):-1;
-  if(!st){ if(i===0) return openSet(); return; }   // 16.12.2026: «Заявка менеджера» открывает настройки; черновик создаёт «Сохранить»
+  if(!st){ return; }
+  if(i===cur+1&&st==='draft'&&!bothCreated()){ document.getElementById('err').textContent='Этап завершён, когда созданы обе заявки — Илья и Ольга'; return; }
   if(i===cur+1&&st==='at_buyer'){ window.open(SUPPLY_URL,'_blank'); return; }
-  el.classList.add('busy');
-  try{ if(i===cur+1) await nextStage(); else if(i<cur) await prevStage(i); }finally{ el.classList.remove('busy'); }
+  if(el) el.classList.add('busy');
+  try{ if(i===cur+1) await nextStage(); else if(i<cur) await prevStage(i); }finally{ if(el) el.classList.remove('busy'); }
 }
 async function prevStage(to){
   const i=STAGES.findIndex(s=>s[0]===ST()); if(i<=0) return;
