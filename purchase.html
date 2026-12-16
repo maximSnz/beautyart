@@ -204,6 +204,8 @@
  .corrEmpty{padding:18px;text-align:center;border:1px dashed #cbd5e1;border-radius:10px}
  .corrScroll{overflow:auto;max-height:min(62vh,600px);border-radius:10px}
  table.corr thead th{position:sticky;top:0;z-index:1;background:#eff4f8}
+ .corrFix{width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:6px;padding:2px 4px;text-align:center;font:inherit;color:#1C0D2E}
+ .corrFix.fixed{background:#fdf2f7;border-color:#E33D78;color:#E33D78}
  table.corr tr.item{cursor:grab}
  table.corr tr.item.dragging{opacity:.4}
  .corrCol.dropOn{background:rgba(227,61,120,.06);outline:2px dashed #E33D78;outline-offset:4px}
@@ -475,8 +477,9 @@ const MAXW=addD(keyOfMonday(new Date()),7);
 let WLT={},LT_SRC='',LINES=new Map(),PREV=new Map(),SUP={},NEEDS={},NORD={},MONTH_REQ={},MONTH_W={},MWEEKS=[],MODEL=[],DEBT={},FACT_OK=true;
 // корректировка потребности месяца (09.12.2026; 14.12.2026 — работает и на закрытом месяце): NEED_CTX / NEED_SET — контекст и настройки
 // потребности (need_calc.js), CORR — позиции для формы «артикул · было · стало · разница» (см. correctionModel)
-let NEED_CTX=null,NEED_SET=null,CORR=[],CORR_STOP=[],CORR_HIDDEN=0,CORR_UNITS=null,CORR_MOVE={},COST={};
-// ручное распределение перетаскиванием (16.12.2026): pid → 'keep' | 'stop'; базово — по фильтру, ручное важнее
+let NEED_CTX=null,NEED_SET=null,CORR=[],CORR_STOP=[],CORR_HIDDEN=0,CORR_UNITS=null,CORR_MOVE={},CORR_FIX={},COST={};
+// ручное распределение перетаскиванием (16.12.2026): pid → 'keep' | 'stop'; базово — по фильтру, ручное важнее.
+// CORR_FIX — зафиксированная «Разница, кор.» (ручной ввод, по месяцу в localStorage); ключ месяца — CORR_MOVE_MONTH.
 let CORR_MOVE_MONTH=null, DRAG=null;
 
 async function go(){
@@ -972,13 +975,18 @@ function correctionModel(){
     const bc=mp.cost==null?null:Number(mp.cost)*(Number(mp.box_qty)||0);    // стоимость короба, ₽ (последняя цена товара)
     const uk=corrUnitKey(mp.offer_id)||('p:'+mp.product_id), u=U[uk];       // единица: группа перчаток (модель + цвет) или товар
     const pct=u&&u.revn>0?u.mar/u.revn*100:null, marBox=u&&u.qty>0?u.mar/u.qty*(Number(mp.box_qty)||0):null;
-    return {pid:mp.product_id,offer_id:mp.offer_id,name:mp.name,grp:pr?pr.grp:'',uk,was,became,diff:became-was,boxR:bc,rub:bc==null?null:(became-was)*bc,dev:was>0?Math.abs(became-was)/was:Infinity,pct,mar:marBox==null?null:(became-was)*marBox};});
+    return {pid:mp.product_id,offer_id:mp.offer_id,name:mp.name,grp:pr?pr.grp:'',uk,was,became,diff:became-was,boxR:bc,marBox,dev:was>0?Math.abs(became-was)/was:Infinity,pct};});
   // 15.12.2026: разница > 0 (нужно больше согласованного) и маржинальность < 7% — сверхплан туда не вкладываем («тормозим»);
   // маржинальность — по единице: перчатки считаются группой (модель + цвет), остальное — товаром.
-  // 16.12.2026: базовое распределение — по фильтру; ручное перетаскивание (CORR_MOVE) важнее; при смене месяца перетаскивания сбрасываются.
-  const curMonth=monthOfWeek(WEEK); if(CORR_MOVE_MONTH!==curMonth){ CORR_MOVE={}; CORR_MOVE_MONTH=curMonth; }
+  // 16.12.2026: базовое распределение — по фильтру; ручное перетаскивание (CORR_MOVE) важнее; при смене месяца перетаскивания сбрасываются;
+  //   «Разница, кор.» — ручной ввод (CORR_FIX): зафиксированное решение или прогноз − согласовано по умолчанию;
+  //   «Разница, ₽» и «Маржа, ₽» считаются от эффективной разницы (зафиксированной, иначе прогнозной).
+  const curMonth=monthOfWeek(WEEK);
+  if(CORR_MOVE_MONTH!==curMonth){ CORR_MOVE={}; try{ CORR_FIX=JSON.parse(localStorage.getItem(corrFixKey(curMonth))||'{}')||{}; }catch(e){ CORR_FIX={}; } CORR_MOVE_MONTH=curMonth; }
   const bad=c=>c.diff>0&&c.pct!=null&&c.pct<CORR_MAR_MIN, srt=(a,b)=>b.diff-a.diff||a.offer_id.localeCompare(b.offer_id);
-  all.forEach(c=>{ c.base=bad(c)?'stop':'keep'; const mv=CORR_MOVE[String(c.pid)]; c.list=mv||c.base; c.moved=!!mv&&mv!==c.base; });
+  all.forEach(c=>{ c.base=bad(c)?'stop':'keep'; const mv=CORR_MOVE[String(c.pid)]; c.list=mv||c.base; c.moved=!!mv&&mv!==c.base;
+    const fx=CORR_FIX[String(c.pid)]; c.fix=Number.isFinite(fx)?fx:null; c.eff=c.fix!=null?c.fix:c.diff;
+    c.rub=c.boxR==null?null:c.eff*c.boxR; c.mar=c.marBox==null?null:c.eff*c.marBox; });
   CORR=all.filter(c=>c.list==='keep').sort(srt);
   CORR_STOP=all.filter(c=>c.list==='stop').sort(srt);   // «на торможение»: сверхплан в низкомаржинальные (+ перенесённые вручную)
   CORR_HIDDEN=all.filter(bad).length;
@@ -1027,21 +1035,35 @@ const nodePct=items=>{ const ks=[...new Set(items.map(c=>c.uk))]; let m=0,v=0; k
 const corrMoveMark=c=>c&&c.moved?` <span class="movedMark" title="Перемещено вручную (${c.list==='stop'?'в «торможение»':'в основной список'}) — перетащите обратно">↔</span>`:'';
 function corrNode(n,dp){
   const gi=CORR_KEYS.push(n.key)-1, lf=!n.kids, c=lf?n.items[0]:null;
-  const w=S(n.items,c=>c.was), b=S(n.items,c=>c.became), d=b-w, cls=d>0?'bad':d<0?'ok':'';
+  const w=S(n.items,c=>c.was), b=S(n.items,c=>c.became), e=S(n.items,x=>x.eff), cls=e>0?'bad':e<0?'ok':'';
   const on=lf||CORR_OPEN.has(n.key);
+  // «Разница, кор.»: у артикула — ручной ввод (зафиксированное решение), у узла — сумма эффективных разниц
+  const diffCell=lf
+    ? `<td class="n"><input class="corrFix${c.fix!=null?' fixed':''}" type="number" step="1" value="${c.eff}" data-pid="${c.pid}"${c.fix!=null?` title="Зафиксировано: ${nf.format(c.fix)} кор. (прогноз − согласовано: ${(c.diff>0?'+':'')+nf.format(c.diff)})"`:` title="Ручной ввод; по умолчанию прогноз − согласовано: ${(c.diff>0?'+':'')+nf.format(c.diff)}"`} onchange="corrFix(this)" onkeydown="if(event.key==='Enter')this.blur()"></td>`
+    : `<td class="n ${cls}">${(e>0?'+':'')+nf.format(e)}</td>`;
   return `<tr class="${lf?'item':'grp'}${c&&c.moved?' moved':''}"${lf?` draggable="true" data-pid="${c.pid}"`:` onclick="corrToggleNode(${gi})"`} title="${lf?'Перетащите в другую таблицу':'Щелчок — раскрыть / свернуть'}">`
     +`<td style="padding-left:${3+dp*16}px">${lf?'':(on?'▾ ':'▸ ')}${esc(n.label)}${corrMoveMark(c)}${lf?'':` <span class="mute">(${n.items.length})</span>`}</td>`
-    +`<td class="n">${nf.format(w)}</td><td class="n">${nf.format(b)}</td><td class="n ${cls}">${(d>0?'+':'')+nf.format(d)}</td>${rubCell(sumRub(n.items))}${marCell(sumMar(n.items))}${pctCell(nodePct(n.items))}</tr>`
+    +`<td class="n">${nf.format(w)} / ${nf.format(b)}</td>${diffCell}${rubCell(sumRub(n.items))}${marCell(sumMar(n.items))}${pctCell(nodePct(n.items))}</tr>`
     +(on&&n.kids?n.kids.map(k=>corrNode(k,dp+1)).join(''):'');
 }
 // одна таблица корректировки (вид — дерево «Группа»); pfx — префикс ключей узлов, dl — имя списка (для перетаскивания)
 function corrTableHtml(list,pfx,dl){
   const rows=corrTree(list,pfx).map(n=>corrNode(n,0)).join('');
-  return `<table class="corr" data-list="${dl}"><colgroup><col style="width:26%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.33%"><col style="width:12.35%"></colgroup>`
-    +`<thead><tr><th>Категория / группа / артикул</th><th class="n">Согласовано, кор.</th><th class="n">Прогноз, кор.</th><th class="n">Разница, кор.</th><th class="n" title="Разница в коробах × себестоимость короба (product_prices)">Разница, ₽</th><th class="n" title="Маржа с разницы: разница × шт/кор × маржа на единицу (недельные факты CF)">Маржа, ₽</th><th class="n" title="Маржинальность единицы: перчатки — группа модель+цвет, остальное — товар; средняя за неделю по CF (Σмаржа÷ΣGMV). Ниже 7% — сверхплан не берём.">Маржинальность, %</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table class="corr" data-list="${dl}"><colgroup><col style="width:26%"><col style="width:22%"><col style="width:14%"><col style="width:13%"><col style="width:13%"><col style="width:12%"></colgroup>`
+    +`<thead><tr><th>Категория / группа / артикул</th><th class="n" title="Согласовано / прогноз, коробов">Согласовано / прогноз, кор.</th><th class="n" title="Ручной ввод: зафиксированное решение. По умолчанию — прогноз − согласовано; «Разница, ₽» и «Маржа, ₽» считаются от этой разницы.">Разница, кор.</th><th class="n" title="Разница в коробах × себестоимость короба (product_prices)">Разница, ₽</th><th class="n" title="Маржа с разницы: разница × шт/кор × маржа на единицу (недельные факты CF)">Маржа, ₽</th><th class="n" title="Маржинальность единицы: перчатки — группа модель+цвет, остальное — товар; средняя за неделю по CF (Σмаржа÷ΣGMV). Ниже 7% — сверхплан не берём.">Маржинальность, %</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 // перетаскивание позиций между таблицами (16.12.2026): базовая раскладка — фильтр, ручная важнее
 function corrReset(){ CORR_MOVE={}; correctionModel(); renderCorr(); }
+// «Разница, кор.» — ручной ввод (16.12.2026): фиксируем решение; храним по месяцу в localStorage (в базу не пишем)
+const corrFixKey=m=>'ba_corr_fix_'+ENTITY+'_'+m;
+function corrFixSave(){ try{ localStorage.setItem(corrFixKey(CORR_MOVE_MONTH||monthOfWeek(WEEK)), JSON.stringify(CORR_FIX)); }catch(e){} }
+function corrFix(el){
+  const pid=el&&el.dataset?el.dataset.pid:null; if(pid==null) return;
+  const raw=String(el.value).trim();
+  if(raw===''){ delete CORR_FIX[pid]; }                                     // пусто — вернуть расчётную разницу
+  else{ const n=Math.round(Number(raw.replace(',','.'))); if(Number.isFinite(n)) CORR_FIX[pid]=n; }
+  corrFixSave(); correctionModel(); renderCorr();
+}
 function corrMove(pid,target){
   const c=[...CORR,...CORR_STOP].find(x=>String(x.pid)===String(pid)); if(!c||(target!=='keep'&&target!=='stop')) return;
   if(target===c.base) delete CORR_MOVE[String(c.pid)]; else CORR_MOVE[String(c.pid)]=target;   // вернули к базе фильтра — снимаем отметку
@@ -1050,7 +1072,7 @@ function corrMove(pid,target){
 }
 function corrBindDnd(){
   const box=document.getElementById('corrBody'); if(!box||box._dnd) return; box._dnd=1;
-  box.addEventListener('dragstart',e=>{ const tr=e.target.closest('tr[data-pid]'); if(!tr) return; DRAG=tr.dataset.pid; tr.classList.add('dragging'); try{e.dataTransfer.setData('text/plain',DRAG);e.dataTransfer.effectAllowed='move';}catch(_){} });
+  box.addEventListener('dragstart',e=>{ if(e.target.closest('input')) return; const tr=e.target.closest('tr[data-pid]'); if(!tr) return; DRAG=tr.dataset.pid; tr.classList.add('dragging'); try{e.dataTransfer.setData('text/plain',DRAG);e.dataTransfer.effectAllowed='move';}catch(_){} });
   box.addEventListener('dragend',()=>{ DRAG=null; box.querySelectorAll('tr.dragging').forEach(r=>r.classList.remove('dragging')); box.querySelectorAll('.corrCol.dropOn').forEach(t=>t.classList.remove('dropOn')); });
   box.addEventListener('dragover',e=>{ const col=e.target.closest('.corrCol'); if(!col||DRAG==null) return; e.preventDefault(); try{e.dataTransfer.dropEffect='move';}catch(_){} box.querySelectorAll('.corrCol').forEach(t=>t.classList.toggle('dropOn',t===col)); });
   box.addEventListener('dragleave',e=>{ const col=e.target.closest('.corrCol'); if(col&&!col.contains(e.relatedTarget)) col.classList.remove('dropOn'); });
@@ -1064,7 +1086,7 @@ function renderCorr(){
   const rb=document.getElementById('corrResetBtn'); if(rb){ rb.style.display=nm?'':'none'; rb.textContent=`↺ Вернуть по фильтру (${nm})`; }
   const col=(dl,head,list,pfx)=>`<div class="corrCol" data-list="${dl}"><div class="corrHead${dl==='stop'?' stop':''}">${head}</div>${list.length?`<div class="corrScroll">${corrTableHtml(list,pfx,dl)}</div>`:'<div class="mute corrEmpty">Пусто — перетащите позиции сюда</div>'}</div>`;
   body.innerHTML='<div class="corrWrap">'
-    +col('keep',`Корректировка (${CORR.length})`,CORR,'')
+    +col('keep',`📋 Корректировка потребности (${CORR.length})`,CORR,'')
     +col('stop',`🚫 На торможение (${CORR_STOP.length})`,CORR_STOP,'s:')
     +'</div>';
   corrBindDnd();
@@ -1080,7 +1102,7 @@ function exportCorr(which){
   if(!window.XLSX){ document.getElementById('err').textContent='Не загрузилась библиотека Excel — обновите страницу'; return; }
   const stop=which==='stop', list=stop?CORR_STOP:CORR;
   if(!list.length) return;
-  const ws=XLSX.utils.aoa_to_sheet([['Группа','Артикул','Согласовано','Прогноз','Разница','Разница, ₽','Маржа, ₽','Маржинальность, %'],...list.map(c=>[c.grp||'',c.offer_id,c.was,c.became,c.diff,c.rub==null?'':Math.round(c.rub),c.mar==null?'':Math.round(c.mar),c.pct==null?'':Math.round(c.pct*10)/10])]);
+  const ws=XLSX.utils.aoa_to_sheet([['Группа','Артикул','Согласовано','Прогноз','Разница','Разница, ₽','Маржа, ₽','Маржинальность, %'],...list.map(c=>[c.grp||'',c.offer_id,c.was,c.became,c.eff,c.rub==null?'':Math.round(c.rub),c.mar==null?'':Math.round(c.mar),c.pct==null?'':Math.round(c.pct*10)/10])]);
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,stop?'Тормозить':'Корректировка');
   XLSX.writeFile(wb,`Корректировка_потребности_${ENTITY}_${monthOfWeek(WEEK)}${stop?'_тормозить':''}.xlsx`);
 }
