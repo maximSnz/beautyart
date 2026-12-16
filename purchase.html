@@ -616,9 +616,11 @@ function build(){
   const st=ST(), live=!st||st==='draft';
   // неделя перенесена из Google Sheets (строки без снимка): недостающие кластеры не дополняем расчётом
   const imported=[...LINES.values()].some(l=>l.ads==null);
-  // 16.12.2026: в заявке — товары создавших заявку; пока её настраивают (открыто окно настроек) — плюс товары того, чей расчёт настраиваем
-  const rm=reqMgrs(), setOpen=(()=>{ try{ return document.getElementById('setModal').classList.contains('on'); }catch(e){ return false; } })();
-  MODEL=(rm===null?PROD:PROD.filter(p=>rm.has(p.m)||(setOpen&&p.m===SMGR))).filter(p=>!(live&&EXCL.has(p.product_id))).map(p=>{
+  // 16.12.2026: пока открыто окно настроек — расчёт ТОЛЬКО для настраиваемого менеджера (без «итого» с другими);
+  // иначе — состав заявки (товары тех, кто её создал)
+  const setOpen=(()=>{ try{ return document.getElementById('setModal').classList.contains('on'); }catch(e){ return false; } })();
+  const rm=setOpen?new Set([SMGR]):reqMgrs();
+  MODEL=(rm===null?PROD:PROD.filter(p=>rm.has(p.m))).filter(p=>!(live&&EXCL.has(p.product_id))).map(p=>{
     const dem=DEM.get(p.product_id)||new Map();
     const names=new Set([...dem.keys()]);
     LINES.forEach((l,k)=>{ if(l.product_id===p.product_id) names.add(l.cluster); });
@@ -729,9 +731,9 @@ function btSearch(v){ BT_Q=v; BT_PAGE=0; if(String(v).trim()) BT_MODE='prod'; re
 function pagerHtml(pg,pages,total,fn){ const nums=Array.from({length:pages},(_,i)=>i).filter(i=>pages<=9||i===0||i===pages-1||Math.abs(i-pg)<=2); let prev=-1; return `<div class="pager"><button ${pg?'':'disabled'} onclick="${fn}(${pg-1})" title="Назад">‹</button>${nums.map(i=>{const gap=i-prev>1?'<span>…</span>':''; prev=i; return gap+`<button class="${i===pg?'on':''}" onclick="${fn}(${i})">${i+1}</button>`;}).join('')}<button ${pg<pages-1?'':'disabled'} onclick="${fn}(${pg+1})" title="Вперёд">›</button><span>${pg*LT_PER+1}–${Math.min(total,(pg+1)*LT_PER)} из ${total}</span></div>`; }
 function ltPage(i){ LT_PAGE=i; renderLT(); }
 function openSet(){ openSetFor(createdOf('m1')?'m1':(createdOf('m2')?'m2':'m1')); }
-function openSetFor(m){ SET_BOOST=null; SMGR=m; document.getElementById('setModal').classList.add('on'); renderLT(); }   // 16.12.2026: «Создать заявку»/шестерёнка — настройки этого менеджера
-function closeSet(){ if(SET_BOOST!=null){ SET_BOOST=null; build(); render(); } document.getElementById('setModal').classList.remove('on'); }   // закрытие без «Сохранить» — откат
-function setMgr(m){ SMGR=m; renderLT(); }   // чей расчёт настраиваем (Илья/Ольга), 16.12.2026
+function openSetFor(m){ SET_BOOST=null; SMGR=m; document.getElementById('setModal').classList.add('on'); build(); render(); }   // 16.12.2026: настройки этого менеджера; расчёт — только его товаров
+function closeSet(){ document.getElementById('setModal').classList.remove('on'); if(SET_BOOST!=null) SET_BOOST=null; build(); render(); }   // закрытие — без «Сохранить» откат; состав заявки восстанавливается
+function setMgr(m){ SMGR=m; build(); render(); }   // чей расчёт настраиваем (Илья/Ольга), 16.12.2026
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ const c=document.getElementById('corrModal'); if(c&&c.classList.contains('on')) closeCorr(); else closeSet(); } });
 function modeTotals(){
   const out={};
@@ -1136,7 +1138,7 @@ function openCorr(ro){
   CORR_RO=!!ro;
   renderCorr();
   document.getElementById('corrSub').textContent=(CORR.length||CORR_STOP.length)?`${ymLbl(monthOfWeek(WEEK))} · ${CORR.length} поз.${CORR_STOP.length?` + ${CORR_STOP.length} на торможение`:''} · в коробах${CORR_RO?' · просмотр':''}`:'';
-  document.getElementById('setModal').classList.remove('on');
+  closeSet();
   document.getElementById('corrModal').classList.add('on');
 }
 // «Сохранить» рядом с Excel: из окна перевода заявки к закупщику переводит статус (16.12.2026)
