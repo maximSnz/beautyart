@@ -1048,10 +1048,11 @@ function corrTableHtml(list,pfx,dl){
     +`<thead><tr><th>${CORR_GRP?'Категория / группа / артикул':'Артикул'}</th><th class="n">Согласовано, кор.</th><th class="n">Прогноз, кор.</th><th class="n">Разница, кор.</th><th class="n" title="Разница в коробах × себестоимость короба (product_prices)">Разница, ₽</th><th class="n" title="Маржа с разницы: разница × шт/кор × маржа на единицу (недельные факты CF)">Маржа, ₽</th><th class="n" title="Маржинальность единицы: перчатки — группа модель+цвет, остальное — товар; средняя за неделю по CF (Σмаржа÷ΣGMV). Ниже 7% — сверхплан не берём.">Маржинальность, %</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 // перетаскивание позиций между таблицами (16.12.2026): базовая раскладка — фильтр, ручная важнее
-function corrReset(){ CORR_MOVE={}; renderCorr(); }
+function corrReset(){ CORR_MOVE={}; correctionModel(); renderCorr(); }
 function corrMove(pid,target){
   const c=[...CORR,...CORR_STOP].find(x=>String(x.pid)===String(pid)); if(!c||(target!=='keep'&&target!=='stop')) return;
   if(target===c.base) delete CORR_MOVE[String(c.pid)]; else CORR_MOVE[String(c.pid)]=target;   // вернули к базе фильтра — снимаем отметку
+  correctionModel();                       // пересобрать оба списка с учётом ручного переноса
   renderCorr();
 }
 function corrBindDnd(){
