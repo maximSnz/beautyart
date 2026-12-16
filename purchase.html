@@ -1383,7 +1383,7 @@ async function setSave(){
   }catch(e){fail(e);}
   SET_BOOST=null;
   closeSet();
-  if(resetMan) await loadWeek(); else { build(); render(); }
+  await loadWeek();   // 16.12.2026: перечитываем неделю — галочка «заявка создана» и состав заявки обновляются сразу, без ручной перезагрузки
 }
 async function setMode(v){
   if(!HAS_MODE) return;
