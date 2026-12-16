@@ -1362,7 +1362,7 @@ function setBoost(g,v){
 // «Сохранить» в настройках (16.12.2026): до черновика — создать заявку, в черновике — сохранить расчёт и закрыть
 async function setSave(){
   const st=ST();
-  if(!st){ await createWeek(); if(WEEKS[WEEK]){ await markCreated(SMGR); closeSet(); } return; }
+  if(!st){ await createWeek(); if(WEEKS[WEEK]){ await markCreated(SMGR); closeSet(); await loadWeek(); } return; }   // 16.12.2026: перечитываем неделю — галочка и состав заявки сразу
   if(st!=='draft'){ closeSet(); return; }
   const bo=SET_BOOST;   // 16.12.2026: методика и спрос — в одном словаре недели (demand_boost), ключи «m1|…» / «m2|…»
   const cur=WEEKS[WEEK]?WEEKS[WEEK].demand_boost:BOOST_NEW;
