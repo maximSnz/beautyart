@@ -508,7 +508,7 @@ let NEED_CTX=null,NEED_SET=null,CORR=[],CORR_STOP=[],CORR_HIDDEN=0,CORR_UNITS=nu
 // ручное распределение перетаскиванием (16.12.2026): pid → 'keep' | 'stop'; базово — по фильтру, ручное важнее.
 // CORR_FIX — зафиксированная «Разница, кор.» (ручной ввод, по месяцу в localStorage); ключ месяца — CORR_MOVE_MONTH.
 // CORR_RO — окно открыто в режиме просмотра (кнопка 📋); CORR_SAVE — ожидается «Сохранить» = перевод заявки к закупщику (16.12.2026)
-let CORR_MOVE_MONTH=null, DRAG=null, CORR_RO=false, CORR_SAVE=false;
+let CORR_MOVE_MONTH=null, DRAG=null, CORR_RO=false, CORR_SAVE=false, CORR_MGR=null;   // CORR_MGR — окно отправки закупщику: чей менеджер (16.12.2026)
 
 async function go(){
   if(!await BA_AUTH.login(SUPABASE_URL,HD))return;
@@ -617,9 +617,11 @@ function build(){
   // неделя перенесена из Google Sheets (строки без снимка): недостающие кластеры не дополняем расчётом
   const imported=[...LINES.values()].some(l=>l.ads==null);
   // 16.12.2026: пока открыто окно настроек — расчёт ТОЛЬКО для настраиваемого менеджера (без «итого» с другими);
-  // иначе — состав заявки (товары тех, кто её создал)
+  // окно корректировки перед отправкой закупщику — тоже индивидуальное (CORR_MGR); иначе — состав заявки (товары тех, кто её создал)
   const setOpen=(()=>{ try{ return document.getElementById('setModal').classList.contains('on'); }catch(e){ return false; } })();
-  const rm=setOpen?new Set([SMGR]):reqMgrs();
+  const corrOpen=(()=>{ try{ return document.getElementById('corrModal').classList.contains('on'); }catch(e){ return false; } })();
+  const perMgr=setOpen?SMGR:(corrOpen?CORR_MGR:null);
+  const rm=perMgr?new Set([perMgr]):reqMgrs();
   MODEL=(rm===null?PROD:PROD.filter(p=>rm.has(p.m))).filter(p=>!(live&&EXCL.has(p.product_id))).map(p=>{
     const dem=DEM.get(p.product_id)||new Map();
     const names=new Set([...dem.keys()]);
@@ -1007,6 +1009,7 @@ function correctionModel(){
   const U=corrUnits(); CORR_UNITS=U;                                        // маржинальность и маржа на единицу (группа перчаток / товар)
   const all=model.filter(mp=>{
     if(mp.nobox) return false;
+    if(CORR_MGR&&matrixOf(mp.offer_id)!==CORR_MGR) return false;   // 16.12.2026: окно отправки — только позиции этого менеджера
     const was=NEEDS[mp.product_id]; if(was==null) return false;             // нет согласованной потребности — сравнивать не с чем
     const became=mp.calc||0, d=was>0?Math.abs(became-was)/was:(became>0?Infinity:0);
     return d>0.10;                                                          // прогнозная потребность расходится с согласованной больше 10%
@@ -1031,7 +1034,8 @@ function correctionModel(){
   CORR_HIDDEN=all.filter(bad).length;
   return CORR;
 }
-function closeCorr(){ CORR_SAVE=false; document.getElementById('corrModal').classList.remove('on'); }   // 16.12.2026: окно самостоятельное (настройки не открываем)
+// 16.12.2026: окно самостоятельное (настройки не открываем); закрытие — состав заявки прежний (общая заявка, не только один менеджер)
+function closeCorr(){ CORR_SAVE=false; CORR_MGR=null; document.getElementById('corrModal').classList.remove('on'); build(); render(); }
 // вид формы (14.12.2026; 16.12.2026 — оставлен только «Группа», решение владельца): дерево категория → группа перчаток (модель + цвет) → артикул
 const CORR_OPEN=new Set();   // раскрытые узлы — по щелчку (как SUM_FAM_OPEN в «Сводном отчёте»); по умолчанию всё свёрнуто
 let CORR_KEYS=[];            // ключи узлов текущей отрисовки — в onclick передаётся номер (в названии категории могут быть кавычки)
@@ -1133,21 +1137,28 @@ function renderCorr(){
     +'</div>';
   corrBindDnd();
 }
-// ro=true — просмотр (кнопка 📋 в шапке): без ввода, перетаскивания и «Сохранить»; ro=false — окно перевода заявки к закупщику
-function openCorr(ro){
-  CORR_RO=!!ro;
-  renderCorr();
-  document.getElementById('corrSub').textContent=(CORR.length||CORR_STOP.length)?`${ymLbl(monthOfWeek(WEEK))} · ${CORR.length} поз.${CORR_STOP.length?` + ${CORR_STOP.length} на торможение`:''} · в коробах${CORR_RO?' · просмотр':''}`:'';
-  closeSet();
-  document.getElementById('corrModal').classList.add('on');
+// ro=true — просмотр (кнопка 📋 в шапке): без ввода, перетаскивания и «Сохранить»
+// 16.12.2026: с менеджером (m) — индивидуальное окно перед отправкой закупщику: только его позиции; «Сохранить» = отправка его части
+function corrSubText(){
+  const el=document.getElementById('corrSub'); if(el) el.textContent=(CORR.length||CORR_STOP.length)?`${CORR_MGR?MGR[CORR_MGR]+' · ':''}${ymLbl(monthOfWeek(WEEK))} · ${CORR.length} поз.${CORR_STOP.length?` + ${CORR_STOP.length} на торможение`:''} · в коробах${CORR_RO?' · просмотр':''}`:'';
+  const sv=document.getElementById('corrSaveBtn'); if(sv) sv.textContent=CORR_MGR?'Сохранить и отправить':'Сохранить';
 }
-// «Сохранить» рядом с Excel: из окна перевода заявки к закупщику переводит статус (16.12.2026)
+function openCorr(ro,m){
+  CORR_RO=!!ro; CORR_MGR=(!CORR_RO&&m)?m:null; CORR_SAVE=!CORR_RO&&!!CORR_MGR;
+  if(CORR_MGR) SMGR=CORR_MGR;
+  closeSet();                                    // настройки, если были открыты, закрываем
+  document.getElementById('corrModal').classList.add('on');
+  build(); render();                             // в окне отправки — только позиции этого менеджера
+  correctionModel(); renderCorr(); corrSubText();
+}
+// «Сохранить» рядом с Excel: из окна отправки сохраняет строки менеджера и ставит флаг «отправлено» (16.12.2026)
 async function corrSave(){
   if(CORR_RO) return;
+  const m=CORR_MGR||null;
   if(!CORR_SAVE){ closeCorr(); return; }
-  if(!confirm('Отправить заявку закупщику? После этого «Заявлено» и сроки недели менять нельзя.')) return;
+  if(!confirm(m?`Сохранить корректировку и отправить заявку «${MGR[m]}» закупщику? После этого «Заявлено» и сроки недели менять нельзя.`:'Сохранить и отправить заявку закупщику? После этого «Заявлено» и сроки недели менять нельзя.')) return;
   const err=document.getElementById('err'); err.textContent='';
-  try{ await submitDraft(); CORR_SAVE=false; closeCorr(); await loadBase(); await loadWeek(); }catch(e){ fail(e); }
+  try{ await submitPart(m); closeCorr(); await loadBase(); await loadWeek(); if(ST()==='at_buyer') openCorr(true); }catch(e){ fail(e); }
 }
 // Excel — только основной список; у «на торможение» скачивания нет (решение владельца 16.12.2026)
 function exportCorr(){
@@ -1406,12 +1417,9 @@ async function createWeek(){
 }
 async function nextStage(){
   const st=ST(), err=document.getElementById('err'); err.textContent='';
-  if(st==='draft'&&!bothCreated()){ err.textContent='Этап завершён, когда созданы обе заявки — Илья и Ольга'; return; }   // 16.12.2026
+  if(st==='draft') return;   // 16.12.2026: отправка закупщику — индивидуально, кнопками менеджеров в меню этапа «Закупщик»
   try{
-    if(st==='draft'){
-      // 16.12.2026: вместо немедленной отправки открываем окно корректировки; отправка — кнопкой «Сохранить» в окне
-      CORR_SAVE=true; openCorr(false); return;
-    }else if(st==='at_buyer'){
+    if(st==='at_buyer'){
       err.innerHTML=`Согласование — в <a href="${SUPPLY_URL}" target="_blank">сводной заявке поставщику</a>.`; return;
       const miss=MODEL.filter(p=>buyOf(p)>0&&p.ag==null);
       if(miss.length){ err.textContent=`Заполните «Согласовано» по всем товарам к закупке (не заполнено: ${miss.length}, напр. ${miss.slice(0,3).map(p=>p.offer_id).join(', ')})`; return; }
@@ -1427,12 +1435,16 @@ async function nextStage(){
     await loadBase(); await loadWeek();
   }catch(e){fail(e);}
 }
-// отправка черновика закупщику (вынесено из nextStage 16.12.2026: вызывается кнопкой «Сохранить» в окне корректировки)
-async function submitDraft(){
+// отправка закупщику (16.12.2026): с менеджером — только его строки и его флаг, статус «у закупщика» — когда отправили оба;
+// без менеджера — вся заявка и сразу статус (из окна корректировки, вызванного не по кнопке менеджера)
+async function submitPart(m){
   const now=new Date().toISOString(), rows=[];
-  MODEL.forEach(p=>p.rows.forEach(r=>{ if(r.keep) rows.push(lineRow(p,r,{updated_at:now})); }));
-  await upsert('purchase_lines',rows,'week,product_id,cluster');
-  await patchWeek({status:'at_buyer',submitted_at:now});
+  MODEL.forEach(p=>{ if(m&&p.m!==m) return; p.rows.forEach(r=>{ if(r.keep) rows.push(lineRow(p,r,{updated_at:now})); }); });
+  if(rows.length) await upsert('purchase_lines',rows,'week,product_id,cluster');
+  if(!m){ await patchWeek({status:'at_buyer',submitted_at:now}); return; }
+  const w=WEEKS[WEEK], nb={...(w.demand_boost||{}), [m+'|sent']:true};
+  await patchWeek({demand_boost:nb}); w.demand_boost=nb;
+  if(bothSent()) await patchWeek({status:'at_buyer',submitted_at:now});
 }
 // ===== меню стадии: заявка каждого менеджера создаётся автономно (16.12.2026, решение владельца) =====
 // Флаг «заявка создана» — в неделе: demand_boost['m1|created'] / ['m2|created']; пока обе заявки не созданы, этап не считается пройденным.
@@ -1459,7 +1471,8 @@ function stepPopRender(){
   const pop=document.getElementById('stepPop'); if(!pop||STEP_I<0) return;
   const i=STEP_I, st=ST(), cur=st?STAGES.findIndex(s=>s[0]===st):-1;
   const fwd=i===cur+1, back=i<cur;
-  const act=back?'↩ Вернуть сюда':(st==='at_buyer'&&fwd?'Согласование — в сводной заявке ↗':(fwd&&STAGE_BTN[st]?STAGE_BTN[st]+' →':''));
+  // 16.12.2026: в меню «Заявка менеджера» и «Закупщик» — только по кнопке на менеджера; «дополнительной» общей кнопки нет
+  const act=back?'↩ Вернуть сюда':(!st||(st==='draft'&&i===1))?'':(st==='at_buyer'&&fwd?'Согласование — в сводной заявке ↗':(fwd&&STAGE_BTN[st]?STAGE_BTN[st]+' →':''));
   const rq=HAS_BOOST?'':' disabled title="Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql"';
   // 16.12.2026: у каждого этапа своё меню — «Создать заявку» под «Заявкой менеджера», «Отправить закупщику» под «Закупщиком»
   const rowCreate=m=>`<div class="spr"><b>${MGR[m]}</b>`+(createdOf(m)?`<span class="done">✓ заявка создана</span>`:`<button class="btn2"${rq} onclick="openSetFor('${m}')">Создать заявку</button>`)+`</div>`;
@@ -1468,22 +1481,14 @@ function stepPopRender(){
   pop.innerHTML=`<div class="spt">${esc(STAGES[i][1])}</div>`+rows+(act?`<div class="spa"><button class="btn2" onclick="stepGo(${i})">${esc(act)}</button></div>`:'');
   pop.classList.add('on');
 }
-// индивидуальная отправка части менеджера закупщику (16.12.2026): сохраняются его строки, ставится флаг; неделя → к закупщику, когда отправили оба
-async function sendPart(m){
-  const st=ST(), err=document.getElementById('err'); err.textContent='';
-  if(st!=='draft') return;
+// кнопка менеджера в меню «Закупщик» (16.12.2026): открывает его индивидуальное окно корректировки;
+// отправка — «Сохранить и отправить» в окне (сохраняются его строки + флаг; неделя → к закупщику, когда отправили оба)
+function sendPart(m){
+  const err=document.getElementById('err'); err.textContent='';
+  if(ST()!=='draft') return;
   if(!createdOf(m)){ err.textContent='Сначала создайте заявку'; return; }
   if(!HAS_BOOST){ err.textContent='Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql'; return; }
-  const now=new Date().toISOString(), rows=[];
-  MODEL.forEach(p=>{ if(p.m!==m) return; p.rows.forEach(r=>{ if(r.keep) rows.push(lineRow(p,r,{updated_at:now})); }); });
-  try{
-    if(rows.length) await upsert('purchase_lines',rows,'week,product_id,cluster');
-    const w=WEEKS[WEEK], nb={...(w.demand_boost||{}), [m+'|sent']:true};
-    await patchWeek({demand_boost:nb}); w.demand_boost=nb;
-    if(bothSent()) await patchWeek({status:'at_buyer',submitted_at:now});
-  }catch(e){fail(e);}
-  stepPopClose(); await loadBase(); await loadWeek();
-  if(ST()==='at_buyer') openCorr(true);   // при переводе к закупщику — окно корректировки (просмотр)
+  stepPopClose(); openCorr(false,m);
 }
 // «заявка менеджера создана» ставится при «Сохранить» его расчёта (16.12.2026)
 async function markCreated(m){
