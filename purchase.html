@@ -692,7 +692,8 @@ function render(){
   document.getElementById('steps').innerHTML=STAGES.map((s,i)=>{
     const fwd=i===stIdx+1&&(stIdx<0?i===0:true), back=i<stIdx;
     // вперёд: нет недели — создать; черновик — отправить закупщику; у закупщика — сводная заявка (согласование там); распределение — закрыть
-    const act=!st?(i===0?'Настроить расчёт и создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Вернуть сюда':'';
+    // 16.12.2026: пока не созданы обе заявки — стадия «Заявка менеджера» шевелится при наведении (в ней меню создания)
+    const act=!st?(i===0?'Настроить расчёт и создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Вернуть сюда':(st==='draft'&&i===0&&!bothCreated())?'Меню: создать заявки Ильи и Ольги':'';
     const cls=['step',i===stIdx?'on':i<stIdx?'done':'',act&&!back?'go':'',back?'back':'',moved&&(i===stIdx||(i<stIdx&&i>=was))?'pop':''].filter(Boolean).join(' ');
     // 16.12.2026: щелчок по стадии — меню (заявка каждого менеджера + действие); заявки создаются автономно
     return `<div class="${cls}" data-i="${i}" onclick="stepMenu(${i})" title="${esc(act||'Меню стадии')}">${i<stIdx?'✓ ':''}${s[1]}${!st||i===0?reqMark():''}</div>`;
@@ -1439,8 +1440,9 @@ const bothCreated=()=>createdOf('m1')&&createdOf('m2');
 const sentOf=m=>{ const w=WEEKS[WEEK]; return !!(w&&w.demand_boost&&w.demand_boost[m+'|sent']); };
 const bothSent=()=>sentOf('m1')&&sentOf('m2');
 // в заявке участвуют только товары тех, чья заявка создана; null — старая неделя без деления (все товары), или недели ещё нет
-const reqMgrs=()=>{ const w=WEEKS[WEEK]; if(!w) return null; const b=w.demand_boost||{};
-  if(!('m1|created' in b)&&!('m2|created' in b)) return null; const s=new Set(); if(b['m1|created'])s.add('m1'); if(b['m2|created'])s.add('m2'); return s; };
+// 16.12.2026: пока заявку не создал никто — в заявке нет ни одного товара (пустые итоги и карта паллет)
+const reqMgrs=()=>{ const b=(WEEKS[WEEK]&&WEEKS[WEEK].demand_boost)||{};
+  const s=new Set(); if(b['m1|created'])s.add('m1'); if(b['m2|created'])s.add('m2'); return s; };
 const reqMark=()=>`<span class="stw">Илья ${createdOf('m1')?'✓':'—'} · Ольга ${createdOf('m2')?'✓':'—'}</span>`;
 function stepPopClose(){ const p=document.getElementById('stepPop'); if(p) p.classList.remove('on'); STEP_I=-1; }
 function stepMenu(i){ const p=document.getElementById('stepPop'); if(!p) return; if(p.classList.contains('on')&&STEP_I===i){ stepPopClose(); return; } STEP_I=i; stepPopRender(); }
