@@ -743,7 +743,7 @@ function modeTotals(){
   MODE_FORCE=null; build(); return out;
 }
 function renderLT(){
-  const st=ST(), ed=st==='draft', live=!st||st==='draft';
+  const st=ST(), live=!st||st==='draft', ed=live;   // 17.12.2026: сроки правятся и до создания заявки (в памяти, запись — при «Создать заявку»)
   // подзаголовок — только когда менять нельзя (17.11.2026: пояснения «неделя … · можно менять» не читают)
   document.getElementById('setSub').innerHTML=live?'':'🔒 только просмотр — заявка отправлена';
   // «Сохранить» — только до черновика (создать заявку) и в черновике; на других стадиях настройки только для чтения (16.12.2026)
@@ -1356,9 +1356,10 @@ async function setBlocked(c,v){
   }catch(e){ fail(e); render(); }
 }
 async function setLT(c,f,v){
-  if(ST()!=='draft') return;
+  const st=ST(); if(st&&st!=='draft') return;
   WLT[c][f]=toInt(v);
-  try{ const {week,updated_at,active,...rest}=WLT[c]; await upsert('purchase_week_lead_times',[{...rest,cluster:c,week:WEEK,updated_at:new Date().toISOString()}],'week,cluster'); }catch(e){fail(e);}
+  // 17.12.2026: до создания недели сроки меняются только в памяти (запишутся при «Создать заявку», createWeek); в черновике — сразу
+  if(st==='draft'){ try{ const {week,updated_at,active,...rest}=WLT[c]; await upsert('purchase_week_lead_times',[{...rest,cluster:c,week:WEEK,updated_at:new Date().toISOString()}],'week,cluster'); }catch(e){fail(e);} }
   build(); render();
 }
 async function addLT(c){
