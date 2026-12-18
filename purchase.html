@@ -197,6 +197,9 @@
  .stitle{font-size:1.35em;color:#1C0D2E}.ssub{font-size:.88em;color:#94a3b8;margin-top:3px}
  .sx{background:none;border:0;font-size:1.3em;color:#94a3b8;cursor:pointer;padding:2px 6px;border-radius:8px}.sx:hover{color:#E33D78;background:#fdf2f7}
  .sbody{padding:14px 22px 20px;overflow:auto}
+ .sact{display:flex;gap:10px;align-items:center;margin-top:16px}
+ .btn2.danger{background:#E33D78;border-color:#E33D78;color:#fff}
+ .btn2.danger:hover{border-color:#c62b64;color:#fff}
  .corrpanel{width:min(1560px,100%)}
  table.corr{border-collapse:collapse;width:100%;font-size:.9em}
  table.corr th{font-weight:normal;color:#544273;background:rgba(120,166,199,.12);padding:8px 10px;text-align:center;border-bottom:1px dashed #cbd5e1}
@@ -375,7 +378,7 @@
           <button class="btn2" id="devBtn" onclick="toggleDev()" title="Только товары, где согласовано (с ФФ) ≠ заявлено">Только отклонения</button>
         </div>
       </div>
-      <button class="wbtn" id="autoBtn" onclick="autoDist()" title="Автораспределение: согласованное — по спросу и запасу в днях, с подгонкой паллет к норме 0,8–1,15 (шаг «Распределение»)">⚡</button>
+      <button class="wbtn" id="autoBtn" onclick="openAd()" title="Автораспределение: согласованное — по спросу и запасу в днях, с подгонкой паллет к норме 0,8–1,15 (шаг «Распределение»)">⚡</button>
       <input id="q" placeholder="Поиск по артикулу / названию" oninput="render()">
     </div>
     <div class="note" id="needNote"></div>
@@ -386,6 +389,16 @@
     <div class="sec">Паллеты по кластерам</div>
     <div class="note">Норма — средняя загрузка 0,8–1,15 на паллету.</div>
     <div class="pal" id="pal"></div>
+  </div>
+</div>
+<div class="smodal" id="adModal" onclick="if(event.target===this)closeAd()">
+  <div class="spanel" role="dialog" aria-label="Автораспределение" style="width:min(560px,100%)">
+    <div class="shead"><div><div class="stitle">⚡ Автораспределение</div><div class="ssub" id="adSub"></div></div><button class="sx" onclick="closeAd()" title="Закрыть (Esc)">✕</button></div>
+    <div class="sbody">
+      <div>Текущее «Распределено» будет <b>перезаписано</b> (все менеджеры): по спросу и запасу в днях, с подгонкой паллет к норме 0,8–1,15.</div>
+      <div class="bad" style="margin-top:10px">Действие необратимо — отменить нельзя. Продолжать?</div>
+      <div class="sact"><button class="btn2" onclick="closeAd()">Отмена</button><span style="flex:1"></span><button class="btn2 danger" onclick="adGo()">Перезаписать</button></div>
+    </div>
   </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -1328,10 +1341,16 @@ function adStep2(){
     if(!moved) break;
   }
 }
-async function autoDist(){
+function openAd(){
   if(ST()!=='distribution') return;
   const prods=MODEL.filter(p=>p.ag!=null||(p.ff||0)>0);
-  if(!confirm(`Автораспределение перезапишет «Распределено» у ${prods.length} товаров (все менеджеры): по спросу и запасу в днях, с подгонкой паллет к норме. Продолжить?`)) return;
+  document.getElementById('adSub').textContent=`Согласовано/ФФ: ${prods.length} товаров (все менеджеры) · неделя ${ddmm(WEEK)}–${ddmm(addD(WEEK,6))}`;
+  document.getElementById('adModal').classList.add('on');}
+function closeAd(){document.getElementById('adModal').classList.remove('on');}
+async function adGo(){closeAd();await autoDist();}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeAd();});
+async function autoDist(){
+  const prods=MODEL.filter(p=>p.ag!=null||(p.ff||0)>0);
   const before=new Map(); MODEL.forEach(p=>p.rows.forEach(r=>before.set(p.product_id+'|'+r.c,r.dist||0)));
   prods.forEach(adStep1); adStep2();
   const now=new Date().toISOString(), rows=[];
