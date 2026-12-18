@@ -125,6 +125,15 @@
  @keyframes stepPop{0%{transform:scale(.94);box-shadow:0 0 0 0 rgba(227,61,120,.55)}55%{transform:scale(1.03);box-shadow:0 0 0 10px rgba(227,61,120,0)}100%{transform:none;box-shadow:none}}
  @keyframes stepDone{0%{color:#94a3b8;transform:scale(.97)}60%{color:#22c55e;transform:scale(1.02)}100%{transform:none}}
  @media (prefers-reduced-motion:reduce){.step,.step.busy,.step.pop,.step.done.pop{animation:none;transition:none}}
+ /* меню стадии (18.12.2026): у WB — подтверждение «Распределено» */
+ .stepswrap{position:relative}
+ .stepPop{position:absolute;z-index:40;top:100%;left:0;margin-top:6px;background:#fff;border:1px solid rgba(84,66,115,.15);border-radius:12px;box-shadow:0 12px 28px rgba(28,13,46,.18);padding:10px 12px;min-width:300px;display:none}
+ .stepPop.on{display:block}
+ .stepPop .spt{font-size:.85em;color:#94a3b8;margin:0 0 8px}
+ .stepPop .spr{display:flex;align-items:center;gap:8px;padding:4px 0}
+ .stepPop .spr b{flex:1;font-weight:normal;color:#1C0D2E}
+ .stepPop .done{color:#22c55e}
+ .tag{display:inline-block;border-radius:5px;padding:0 5px;font-size:.78em;margin-left:4px;background:rgba(84,66,115,.1);color:#544273}
  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0 14px}
  .card{background:#f8f9fb;border:2px solid rgba(84,66,115,.1);border-radius:12px;padding:10px 12px}
  .card .l{color:#94a3b8;font-size:.82em}
@@ -307,7 +316,7 @@
       <span style="flex:1"></span>
       <span id="actions"></span>
     </div>
-    <div class="steps" id="steps"></div>
+    <div class="stepswrap"><div class="steps" id="steps"></div><div class="stepPop" id="stepPop"></div></div>
     <div class="cards" id="cards"></div>
 
     <div class="smodal" id="setModal" onclick="if(event.target===this)closeSet()">
@@ -326,7 +335,7 @@
           <button class="btn2" id="devBtn" onclick="toggleDev()" title="Только размеры, где согласовано (с ФФ) ≠ заявлено">Только отклонения</button>
         </div>
       </div>
-      <button class="wbtn" id="autoBtn" onclick="openAd()" title="Автораспределение: согласованное — по СЦ по долям спроса округов, с подгонкой паллет к норме 0,8–1,15 (шаг «Распределение»)">⚡</button>
+      <button class="wbtn" id="autoBtn" style="display:none" onclick="openAd()" title="Автораспределение: согласованное — по СЦ по долям спроса округов, с подгонкой паллет к норме 0,8–1,15 (шаг «Распределение»)">⚡</button>
       <input id="q" placeholder="Поиск по артикулу / названию / артикулу WB" oninput="render()">
     </div>
     <div class="note" id="needNote"></div>
@@ -348,6 +357,16 @@
     </div>
   </div>
 </div>
+<div class="smodal" id="dModal" onclick="if(event.target===this)closeD()">
+  <div class="spanel" role="dialog" aria-label="Распределено" style="width:min(560px,100%)">
+    <div class="shead"><div><div class="stitle">✓ Распределено — подтверждение</div><div class="ssub" id="dSub"></div></div><button class="sx" onclick="closeD()" title="Закрыть (Esc)">✕</button></div>
+    <div class="sbody">
+      <div>Распределение по СЦ будет <b>зафиксировано</b>: больше не пересчитывается и не правится вручную, неделя закроется.</div>
+      <div class="bad" style="margin-top:10px">Отменить кнопкой нельзя. Продолжать?</div>
+      <div class="sact"><button class="btn2" onclick="closeD()">Отмена</button><span style="flex:1"></span><button class="btn2 danger" onclick="distDo()">Подтвердить</button></div>
+    </div>
+  </div>
+</div>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="../beautyart-home/need_calc.js?v=20261217"></script>
 <script src="../beautyart-home/auth.js?v=20261021"></script>
@@ -364,7 +383,7 @@ const SUP_TRANSIT=new Set([2,3,4,6]);
 const PSEUDO=/^В пути/;
 const STAGES=[['draft','Заявка менеджера · пн'],['at_buyer','Закупщик: ФФ и согласование · до чт'],['distribution','Распределение по СЦ'],['closed','Закрыта']];
 // «Согласовано», ФФ, согласовано и факт — в сводной заявке поставщику (beautyart-home/supply.html, 16.11.2026)
-const STAGE_BTN={draft:'Отправить закупщику',distribution:'Подтвердить распределение'};
+const STAGE_BTN={draft:'Отправить закупщику'};   // 18.12.2026: закрытие — только «Распределено» (Илья)
 const SUPPLY_URL='https://maximsnz.github.io/beautyart-home/supply.html';
 const LT_F=['force_majeure_days','approval_days','supplier_to_ff_days','ff_assembly_days','ff_to_wb_days','acceptance_days'];
 const LT_H=['Форс-мажор','Согласование','Поставщик → ФФ','Сборка на ФФ','ФФ → СЦ WB','Приёмка'];
@@ -519,6 +538,7 @@ async function loadWeek(){
   // план продаж: заказы «Ленты заказов» без отмен по дням ISO-месяца, по вчера
   SALESD={}; ISO=R; if(R.end) [...xo,...ORD].forEach(x=>{ if(x.chrt_id==null||x.is_cancel||x.order_day<R.from||x.order_day>R.end) return; const o=SALESD[x.chrt_id]=SALESD[x.chrt_id]||{}; o[x.order_day]=(o[x.order_day]||0)+1; });
   build(); render();
+  if(ST()==='distribution') await autoRunDist();   // 18.12.2026: при открытии «Распределения» — авто-раскладка
 }
 
 // ===== расчёт =====
@@ -660,9 +680,10 @@ function render(){
   const moved=STEP_SEEN.week===WEEK&&STEP_SEEN.st!==st, was=STEP_SEEN.st?STAGES.findIndex(x=>x[0]===STEP_SEEN.st):-1; STEP_SEEN={week:WEEK,st};
   document.getElementById('steps').innerHTML=STAGES.map((s,i)=>{
     const fwd=i===stIdx+1, back=i<stIdx;
-    const act=!st?(i===0?'＋ Создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Вернуть сюда':'';
-    const cls=['step',i===stIdx?'on':i<stIdx?'done':'',act&&!back?'go':'',back?'back':'',moved&&(i===stIdx||(i<stIdx&&i>=was))?'pop':''].filter(Boolean).join(' ');
-    return `<div class="${cls}" data-i="${i}"${act?` onclick="stepClick(${i},this)" title="${esc(act)}"`:''}>${i<stIdx?'✓ ':''}${s[1]}</div>`;
+    const act=!st?(i===0?'＋ Создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Возврат на шаг временно выключен':(st==='distribution'&&i===2&&!distDoneOf())?'Меню: подтвердить распределение':'';
+    const cls=['step',i===stIdx?'on':i<stIdx?'done':'',(i===2||(act&&!back))?'go':'',back?'back':'',moved&&(i===stIdx||(i<stIdx&&i>=was))?'pop':''].filter(Boolean).join(' ');
+    const onclick=i===2?'stepMenu(2,this)':(act?`stepClick(${i},this)`:'');
+    return `<div class="${cls}" data-i="${i}"${onclick?` onclick="${onclick}" title="${esc(act||'Меню стадии')}"`:''}>${i<stIdx?'✓ ':''}${s[1]}</div>`;
   }).join('');
   document.getElementById('actions').innerHTML='';
   // над заявкой — только тревоги
@@ -724,7 +745,7 @@ function renderT3(){
   if(!v.length) h+=`<tr><td colspan="${SCS.length+3}" class="mute">Нет коробов для распределения</td></tr>`;
   for(const p of v){
     const tot=dist?distTot(p):p.req, d=distOf(p), sum=Object.values(d).reduce((a,b)=>a+(b||0),0), sh=scShares(p.chrt_id);
-    h+=`<tr><td><b>${esc(art(p))}</b><div class="pname">${esc(p.title)}</div></td><td class="n">${tot}</td>${SCS.map(s=>`<td class="n" title="доля спроса ${nf.format((sh[s]||0)*100)}%">${ed?`<input class="num" type="number" min="0" step="1" value="${d[s]||0}" onchange="setDist(${p.chrt_id},'${esc(s)}',this.value)">`:(d[s]||0)}</td>`).join('')}<td class="n ${sum!==tot?'bad':''}" title="${sum!==tot?'Сумма по СЦ не равна '+(dist?'обеспеченному':'заявленному'):''}">${sum}</td></tr>`;
+    h+=`<tr><td><b>${esc(art(p))}</b>${manualOf(p.chrt_id)?'<span class="tag" title="Распределение правилось вручную — автораскладка его не трогает">✎ вручную</span>':''}${distDoneOf()?'<span class="tag" title="Подтверждено — не правится">✓ распределено</span>':''}<div class="pname">${esc(p.title)}</div></td><td class="n">${tot}</td>${SCS.map(s=>`<td class="n" title="доля спроса ${nf.format((sh[s]||0)*100)}%">${ed&&!distDoneOf()?`<input class="num" type="number" min="0" step="1" value="${d[s]||0}" onchange="setDist(${p.chrt_id},'${esc(s)}',this.value)">`:(d[s]||0)}</td>`).join('')}<td class="n ${sum!==tot?'bad':''}" title="${sum!==tot?'Сумма по СЦ не равна '+(dist?'обеспеченному':'заявленному'):''}">${sum}</td></tr>`;
   }
   const tots={}; v.forEach(p=>{const d=distOf(p); SCS.forEach(s=>tots[s]=(tots[s]||0)+(d[s]||0));});
   if(v.length) h+=`<tr class="mgroup"><td>Итого</td><td class="n">${S(v,p=>dist?distTot(p):p.req)}</td>${SCS.map(s=>`<td class="n">${tots[s]||0}</td>`).join('')}<td class="n">${Object.values(tots).reduce((a,b)=>a+b,0)}</td></tr>`;
@@ -858,9 +879,12 @@ async function setReq(id,v){
   renderCards(); renderT3(); renderPal(); renderT1();
 }
 async function setDist(id,sc,v){
-  if(ST()!=='distribution') return;
+  if(ST()!=='distribution'||distDoneOf()) return;   // подтверждённое не правится
   const p=MODEL.find(x=>x.chrt_id===id); p.dist={...(p.dist||distOf(p))}; p.dist[sc]=toInt(v);
-  try{ await upsert('wb_purchase_dist',SCS.map(s=>({week:WEEK,chrt_id:id,sc:s,boxes:p.dist[s]||0,updated_at:new Date().toISOString()})),'week,chrt_id,sc'); }catch(e){fail(e);}
+  try{
+    await upsert('wb_purchase_dist',SCS.map(s=>({week:WEEK,chrt_id:id,sc:s,boxes:p.dist[s]||0,updated_at:new Date().toISOString()})),'week,chrt_id,sc');
+    const w=WEEKS[WEEK]; if(w&&!(w.demand_boost&&w.demand_boost['d:'+id])){ const nb={...(w.demand_boost||{}),['d:'+id]:true}; await patchWeek({demand_boost:nb}); w.demand_boost=nb; }
+  }catch(e){fail(e);}
   renderT1(); renderT3(); renderPal();
 }
 async function setLT(f,v){
@@ -916,11 +940,6 @@ async function nextStage(){
       const now=new Date().toISOString();
       await upsert('wb_purchase_lines',MODEL.filter(p=>p.keep).map(p=>lineRow(p,{updated_at:now})),'week,chrt_id');
       await patchWeek({status:'at_buyer',submitted_at:now});
-    }else if(st==='distribution'){
-      const bad=MODEL.filter(p=>distTot(p)>0&&distSum(p)!==distTot(p));
-      if(bad.length){ err.textContent=`Сумма по СЦ не равна обеспеченному: ${bad.length} разм., напр. ${bad.slice(0,3).map(art).join(', ')}`; return; }
-      if(!confirm('Подтвердить распределение и закрыть неделю?')) return;
-      await patchWeek({status:'closed',confirmed_at:new Date().toISOString()});
     }else return;
     await loadBase(); await loadWeek();
   }catch(e){fail(e);}
@@ -962,6 +981,53 @@ function autoDistCalc(ps){
     if(!moved) break;
   }
 }
+// 18.12.2026: подтверждение «Распределено» (WB — один менеджер, Илья) и пометка ручных правок (в demand_boost недели, без нового SQL)
+const distDoneOf=()=>{ const w=WEEKS[WEEK]; return !!(w&&w.demand_boost&&w.demand_boost['m1|dist']); };
+const manualOf=id=>{ const w=WEEKS[WEEK]; return !!(w&&w.demand_boost&&w.demand_boost['d:'+id]); };
+// авто-раскладка при открытии недели «Распределение» — не трогает подтверждённое и помеченное «✎ вручную»
+async function autoRunDist(){
+  const pool=MODEL.filter(p=>!distDoneOf()&&!manualOf(p.chrt_id));
+  if(!pool.length) return;
+  const prev={}; pool.forEach(p=>{ const d=DIST[p.chrt_id]; if(d&&SCS.some(s=>(d[s]||0)!==0)) prev[p.chrt_id]={...d}; });
+  autoDistCalc(pool);
+  const now=new Date().toISOString(), rows=[];
+  pool.forEach(p=>{ const d=p.dist||{}, was=prev[p.chrt_id]; if(was&&SCS.every(s=>(d[s]||0)===(was[s]||0))) return;
+    SCS.forEach(s=>rows.push({week:WEEK,chrt_id:p.chrt_id,sc:s,boxes:d[s]||0,updated_at:now})); });
+  if(!rows.length) return;
+  try{ await upsert('wb_purchase_dist',rows,'week,chrt_id,sc'); }catch(e){fail(e);}
+  render();
+}
+let STEP_I=-1;
+function stepPopClose(){ const p=document.getElementById('stepPop'); if(p) p.classList.remove('on'); STEP_I=-1; }
+function stepMenu(i,el){ const p=document.getElementById('stepPop'); if(!p||i!==2) return;
+  if(p.classList.contains('on')&&STEP_I===i){ stepPopClose(); return; }
+  STEP_I=i;
+  if(el){ p.style.left=Math.max(0,el.offsetLeft)+'px'; p.style.top=(el.offsetTop+el.offsetHeight+6)+'px'; p.style.minWidth=Math.max(280,el.offsetWidth)+'px'; }
+  stepPopRender(); }
+function stepPopRender(){ const pop=document.getElementById('stepPop'); if(!pop||STEP_I!==2) return;
+  pop.innerHTML=`<div class="spt">${esc(STAGES[2][1])}</div>`+`<div class="spr"><b>Илья</b>`+(distDoneOf()?'<span class="done">✓ распределено</span>':'<button class="btn2" onclick="distConfirm()">Распределено</button>')+`</div>`;
+  pop.classList.add('on'); }
+document.addEventListener('click',e=>{ if(!(e.target instanceof Element)||!e.target.closest('.stepswrap')) stepPopClose(); });
+// подтверждение «Распределено»: проверяем полную раскладку по СЦ, фиксируем размеры, неделя закрыта
+function distConfirm(){
+  if(ST()!=='distribution'||distDoneOf()) return;
+  const err=document.getElementById('err'); err.textContent='';
+  const ps=MODEL.filter(p=>distTot(p)>0);
+  if(!ps.length){ err.textContent='Нет размеров для распределения.'; return; }
+  const bad=ps.filter(p=>distSum(p)!==distTot(p));
+  if(bad.length){ err.textContent=`Распределено не всё (сумма по СЦ должна равняться min(ФФ + согласовано, заявлено)): ${bad.length} разм., напр. ${bad.slice(0,3).map(art).join(', ')}`; return; }
+  document.getElementById('dSub').textContent=`Илья · ${ps.length} разм. · неделя ${ddmm(WEEK)}–${ddmm(addD(WEEK,6))}`;
+  document.getElementById('dModal').classList.add('on'); stepPopClose();
+}
+function closeD(){ document.getElementById('dModal').classList.remove('on'); }
+async function distDo(){
+  closeD(); if(ST()!=='distribution') return;
+  const w=WEEKS[WEEK], now=new Date().toISOString(), nb={...(w.demand_boost||{}),'m1|dist':true};
+  try{ await patchWeek({demand_boost:nb}); w.demand_boost=nb;
+    await patchWeek({status:'closed',confirmed_at:now}); }catch(e){fail(e);}
+  await loadWeek();
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeD();stepPopClose();}});
 function openAd(){
   if(ST()!=='distribution') return;
   const ps=MODEL.filter(p=>distTot(p)>0);
