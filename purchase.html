@@ -698,7 +698,7 @@ function render(){
     const fwd=i===stIdx+1&&(stIdx<0?i===0:true), back=i<stIdx;
     // вперёд: нет недели — создать; черновик — заявки менеджеров (создать/отправить); у закупщика — сводная заявка (согласование там); распределение — закрыть
     // 18.12.2026: у каждого этапа своё меню; анимация — пока этап не доделан (создать/отправить)
-    const act=!st?(i===0?'Настроить расчёт и создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Вернуть сюда':(st==='draft'&&i===0&&!bothSent())?'Меню: создать и отправить заявки':'';
+    const act=!st?(i===0?'Настроить расчёт и создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Возврат на шаг временно выключен':(st==='draft'&&i===0&&!bothSent())?'Меню: создать и отправить заявки':'';
     const cls=['step',i===stIdx?'on':i<stIdx?'done':'',act&&!back?'go':'',back?'back':'',moved&&(i===stIdx||(i<stIdx&&i>=was))?'pop':''].filter(Boolean).join(' ');
     return `<div class="${cls}" data-i="${i}" onclick="stepMenu(${i},this)" title="${esc(act||'Меню стадии')}">${i<stIdx?'✓ ':''}${s[1]}${!st||i===0?reqMark():''}</div>`;
   }).join('');
@@ -1420,14 +1420,8 @@ async function nextStage(){
   if(st==='draft') return;   // 16.12.2026: отправка закупщику — индивидуально, кнопками менеджеров в меню этапа «Закупщик»
   try{
     if(st==='at_buyer'){
+      // 18.12.2026: в «Распределение по кластерам» переводит только «Согласование» Анны в сводной заявке поставщику — ручного перехода здесь нет
       err.innerHTML=`Согласование — в <a href="${SUPPLY_URL}" target="_blank">сводной заявке поставщику</a>.`; return;
-      const miss=MODEL.filter(p=>buyOf(p)>0&&p.ag==null);
-      if(miss.length){ err.textContent=`Заполните «Согласовано» по всем товарам к закупке (не заполнено: ${miss.length}, напр. ${miss.slice(0,3).map(p=>p.offer_id).join(', ')})`; return; }
-      if(!confirm('Отметить заявку согласованной? Обеспеченное (ФФ + согласовано) распределится по кластерам пропорционально заявленному.')) return;
-      const now=new Date().toISOString(), rows=[];
-      MODEL.forEach(p=>{ distribute(p); p.rows.forEach(r=>{ if(r.req>0||r.dist>0) rows.push({week:WEEK,product_id:p.product_id,cluster:r.c,distributed_boxes:r.dist||0,updated_at:now}); }); });
-      await upsert('purchase_lines',rows,'week,product_id,cluster');
-      await patchWeek({status:'distribution',agreed_at:now});
     }else if(st==='distribution'){
       if(!confirm('Подтвердить распределение и закрыть неделю?')) return;
       await patchWeek({status:'closed',confirmed_at:new Date().toISOString()});
@@ -1473,7 +1467,7 @@ function stepPopRender(){
   const fwd=i===cur+1, back=i<cur;
   // 18.12.2026: отправка закупщику перенесена в стадию «Заявка менеджера» (создать → отправить → ✓); у «Закупщика» действий нет —
   // только переход в сводную заявку поставщику
-  const act=back?'↩ Вернуть сюда':(!st||(st==='draft'&&i===1))?'':(st==='at_buyer'&&i<=cur+1?'Согласование — в сводной заявке ↗':(fwd&&STAGE_BTN[st]?STAGE_BTN[st]+' →':''));
+  const act=back?'↩ Возврат на шаг временно выключен':(!st||(st==='draft'&&i===1))?'':(st==='at_buyer'&&i<=cur+1?'Согласование — в сводной заявке ↗':(fwd&&STAGE_BTN[st]?STAGE_BTN[st]+' →':''));
   const rq=HAS_BOOST?'':' disabled title="Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql"';
   // 18.12.2026: одна строка на менеджера — создать → отправить (окно корректировки) → ✓ отправлено
   const made=m=>createdOf(m)||!!(st&&st!=='draft'), sent=m=>sentOf(m)||!!(st&&st!=='draft');
@@ -1508,10 +1502,8 @@ async function stepAct(i,el){
   try{ if(i===cur+1) await nextStage(); else if(i<cur) await prevStage(i); }finally{ if(el) el.classList.remove('busy'); }
 }
 async function prevStage(to){
-  const i=STAGES.findIndex(s=>s[0]===ST()); if(i<=0) return;
-  const j=to==null?i-1:to; if(j<0||j>=i) return;
-  if(!confirm(`Вернуть неделю на шаг «${STAGES[j][1]}»?`)) return;
-  try{ await patchWeek({status:STAGES[j][0]}); await loadBase(); await loadWeek(); }catch(e){fail(e);}
+  // 18.12.2026, решение владельца: возврат на прошлую стадию ВРЕМЕННО выключен — только по личному запросу владельцу (возврат делает он в базе)
+  document.getElementById('err').textContent='Возврат на прошлую стадию временно выключен — если нужно вернуть неделю, напишите Максиму.';
 }
 // обеспечено = ФФ + согласовано → по кластерам пропорционально заявленному (в нём уже учтены остатки и транзит);
 // при 100% согласования каждый кластер получает ровно заявленное; остаток округления — по большей дробной части
