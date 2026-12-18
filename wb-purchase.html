@@ -716,7 +716,9 @@ function agCell(p,req){
 }
 function renderT1(){
   TIPS=[]; tipBind('t1','td.n',td=>td.dataset.ti!=null?TIPS[+td.dataset.ti]:td.dataset.tt?{t:td.dataset.tt}:null,true);
-  const st=ST(), v=vis(), ed=st==='draft', dist=st==='distribution'||st==='closed', q=document.getElementById('q').value.trim(), dash='<span class="mute">—</span>';
+  // 18.12.2026 (решение владельца): в отправленных неделях (у закупщика, распределение, закрыта) в списке — только заказанные
+  // размеры (Заявлено > 0); черновик и несозданная неделя показывают весь ассортимент — размер с нулевым расчётом можно заказать вручную
+  const st=ST(), v=vis().filter(p=>!st||st==='draft'||p.req>0), ed=st==='draft', dist=st==='distribution'||st==='closed', q=document.getElementById('q').value.trim(), dash='<span class="mute">—</span>';
   const NC=8, ym=monthOfWeek(WEEK), mlbl=ym.slice(5)+'.'+ym.slice(0,4);
   let h=`<colgroup><col style="width:26%"><col span="${NC-1}"></colgroup><thead><tr><th rowspan="2" class="sub">Размер</th><th colspan="2" class="mhead sep">WB сейчас</th><th class="mhead sep">Заявка</th><th colspan="2" class="mhead sep" title="Выполнение к сегодня, ${mlbl}">Выполнение к сегодня</th><th rowspan="2" class="sub sep n">Согласо&shy;вано, кор.</th><th rowspan="2" class="sub sep n">Распре&shy;делено, кор.</th></tr>
     <tr><th class="sub sep n">Спрос, шт/дн</th><th class="sub n">Остаток + в поставках, шт</th><th class="sub sep n">Заявлено, кор.</th><th class="sub sep n" title="Закупка: заказано за месяц с этой неделей ÷ потребность месяца × (номер недели ÷ недель в месяце)">Потреб&shy;ность, %</th><th class="sub n" title="Продажи: заказы с 1-го числа по вчера ÷ план месяца × (прошедшие эфф. дни ÷ эфф. дни месяца; выходной × 0,7)">План продаж, %</th></tr></thead><tbody>`;

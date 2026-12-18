@@ -860,7 +860,9 @@ function agCell(p,req){
 const pkMiss=p=>{const m=[p.box_qty>0?'':'«в коробе»',p.boxes_per_pallet>0?'':'«на паллете»'].filter(Boolean);return m.length?` <span class="miss" style="font-size:.75em;padding:1px 5px;border-radius:4px" title="Не заполнено ${m.join(' и ')} — заполните в «Базе товаров»">нет ${m.join(', ')}</span>`:'';};
 function renderT1(){
   TIPS=[]; ptipBind();
-  const st=ST(), v=vis(), ed=st==='draft', dist=st==='distribution'||st==='closed', edD=st==='distribution', q=document.getElementById('q').value.trim();
+  // 18.12.2026 (решение владельца): в отправленных неделях (у закупщика, распределение, закрыта) в списке — только заказанные
+  // товары (Заявлено > 0); черновик и несозданная неделя показывают весь ассортимент — товар с нулевым расчётом можно развернуть и заказать вручную
+  const st=ST(), v=vis().filter(p=>!st||st==='draft'||reqOf(p)>0), ed=st==='draft', dist=st==='distribution'||st==='closed', edD=st==='distribution', q=document.getElementById('q').value.trim();
   const dash='<span class="mute">—</span>';
   const showAg=true, NC=8, ym=monthOfWeek(WEEK), mlbl=ym.slice(5)+'.'+ym.slice(0,4);
   let h=`<colgroup><col style="width:26%"><col span="${NC-1}"></colgroup><thead><tr><th rowspan="2" class="sub">Товар</th><th colspan="2" class="mhead sep">Ozon сейчас</th><th class="mhead sep">Заявка</th><th colspan="2" class="mhead sep" title="Выполнение к сегодня, ${mlbl}">Выполнение к сегодня</th><th rowspan="2" class="sub sep n">Согласо&shy;вано, кор.</th><th rowspan="2" class="sub sep n">Распре&shy;делено, кор.</th></tr>
