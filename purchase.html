@@ -378,7 +378,7 @@
           <button class="btn2" id="devBtn" onclick="toggleDev()" title="Только товары, где согласовано (с ФФ) ≠ заявлено">Только отклонения</button>
         </div>
       </div>
-      <button class="wbtn" id="autoBtn" onclick="openAd()" title="Автораспределение: согласованное — по спросу и запасу в днях, с подгонкой паллет к норме 0,8–1,15 (шаг «Распределение»)">⚡</button>
+      <button class="wbtn" id="autoBtn" style="display:none" onclick="openAd()" title="Автораспределение: согласованное — по спросу и запасу в днях, с подгонкой паллет к норме 0,8–1,15 (шаг «Распределение»)">⚡</button>
       <input id="q" placeholder="Поиск по артикулу / названию" oninput="render()">
     </div>
     <div class="note" id="needNote"></div>
@@ -398,6 +398,16 @@
       <div>Текущее «Распределено» будет <b>перезаписано</b> (все менеджеры): по спросу и запасу в днях, с подгонкой паллет к норме 0,8–1,15.</div>
       <div class="bad" style="margin-top:10px">Действие необратимо — отменить нельзя. Продолжать?</div>
       <div class="sact"><button class="btn2" onclick="closeAd()">Отмена</button><span style="flex:1"></span><button class="btn2 danger" onclick="adGo()">Перезаписать</button></div>
+    </div>
+  </div>
+</div>
+<div class="smodal" id="dModal" onclick="if(event.target===this)closeD()">
+  <div class="spanel" role="dialog" aria-label="Распределено" style="width:min(560px,100%)">
+    <div class="shead"><div><div class="stitle">✓ Распределено — подтверждение</div><div class="ssub" id="dSub"></div></div><button class="sx" onclick="closeD()" title="Закрыть (Esc)">✕</button></div>
+    <div class="sbody">
+      <div>Ваши товары будут <b>зафиксированы</b>: распределение больше не пересчитывается и не правится вручную. Когда подтвердят оба менеджера — неделя закроется.</div>
+      <div class="bad" style="margin-top:10px">Отменить кнопкой нельзя. Продолжать?</div>
+      <div class="sact"><button class="btn2" onclick="closeD()">Отмена</button><span style="flex:1"></span><button class="btn2 danger" onclick="distDo()">Подтвердить</button></div>
     </div>
   </div>
 </div>
@@ -426,7 +436,7 @@ const MGR={m1:'Илья',m2:'Ольга'};
 // 16.12.2026: из стадий убраны дни недели (решение владельца)
 const STAGES=[['draft','Заявка менеджера'],['at_buyer','Закупщик: ФФ и согласование'],['distribution','Распределение по кластерам'],['closed','Закрыта']];
 // «Согласовано», ФФ, согласовано и факт — в сводной заявке поставщику (beautyart-home/supply.html, 16.11.2026): здесь блок закупщика — только просмотр
-const STAGE_BTN={distribution:'Подтвердить распределение'};
+const STAGE_BTN={};   // 18.12.2026: закрытие — только двумя «Распределено» (и Ozon-недели закрывает не вручную)
 const SUPPLY_URL='https://maximsnz.github.io/beautyart-home/supply.html';
 const LT_F=['force_majeure_days','approval_days','supplier_to_ff_days','ff_assembly_days','ff_to_ozon_days','acceptance_days'];
 const LT_H=['Форс-мажор','Согласование','Поставщик → ФФ','Сборка на ФФ','ФФ → Ozon','Приёмка'];
@@ -621,6 +631,7 @@ async function loadWeek(){
     ISO.d=ISO.end&&y<ISO.end?Math.round((parseISO(ISO.end)-parseISO(y))/864e5):0; }
   correctionModel();   // список корректировки нужен окну (тулбар и автопоказ при переводе к закупщику), а не только настройкам
   OPEN=null; build(); render();
+  if(ST()==='distribution') await autoRunDist();   // 18.12.2026: при открытии «Распределения» — авто-раскладка
 }
 
 // ===== расчёт =====
@@ -711,7 +722,7 @@ function render(){
     const fwd=i===stIdx+1&&(stIdx<0?i===0:true), back=i<stIdx;
     // вперёд: нет недели — создать; черновик — заявки менеджеров (создать/отправить); у закупщика — сводная заявка (согласование там); распределение — закрыть
     // 18.12.2026: у каждого этапа своё меню; анимация — пока этап не доделан (создать/отправить)
-    const act=!st?(i===0?'Настроить расчёт и создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Возврат на шаг временно выключен':(st==='draft'&&i===0&&!bothSent())?'Меню: создать и отправить заявки':'';
+    const act=!st?(i===0?'Настроить расчёт и создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Возврат на шаг временно выключен':(st==='draft'&&i===0&&!bothSent())?'Меню: создать и отправить заявки':(st==='distribution'&&i===2&&!bothDistDone())?'Меню: подтвердить распределение':'';
     const cls=['step',i===stIdx?'on':i<stIdx?'done':'',act&&!back?'go':'',back?'back':'',moved&&(i===stIdx||(i<stIdx&&i>=was))?'pop':''].filter(Boolean).join(' ');
     return `<div class="${cls}" data-i="${i}" onclick="stepMenu(${i},this)" title="${esc(act||'Меню стадии')}">${i<stIdx?'✓ ':''}${s[1]}${!st||i===0?reqMark():''}</div>`;
   }).join('');
@@ -862,7 +873,7 @@ function renderT1(){
     if(!open) return;
     for(const p of g){
       const qv=reqOf(p), ns=p.rows.length&&p.rows.filter(r=>r.keep).every(r=>r.noSnap), bq=p.box_qty||0;
-      h+=`<tr class="prow" onclick="toggle(${p.product_id})"><td>${OPEN===p.product_id?'▾':'▸'} <b>${esc(p.offer_id)}</b>${pkMiss(p)}<div class="pname">${esc(p.name)}</div></td>
+      h+=`<tr class="prow" onclick="toggle(${p.product_id})"><td>${OPEN===p.product_id?'▾':'▸'} <b>${esc(p.offer_id)}</b>${pkMiss(p)}${manualOf(p.product_id)?'<span class="tag" title="Распределение правилось вручную — автораскладка его не трогает">✎ вручную</span>':''}${distDoneOf(p.m)?'<span class="tag" title="Менеджер подтвердил распределение">✓ распределено</span>':''}<div class="pname">${esc(p.name)}</div></td>
         <td class="n sep"${tip(demTip(p))}>${ns?dash:nf.format(S(p.rows,r=>r.ads))}</td><td class="n">${ns?dash:nf.format(S(p.rows,r=>r.av+r.tr))}</td><td class="n sep"${tip({h:'Заявлено',rows:[['Текущая заявка',nf.format(qv)+' кор. / '+nf.format(qv*bq)+' шт'],['Прошлые заявки',nf.format(S(p.rows,r=>r.prev))+' кор. / '+nf.format(S(p.rows,r=>r.prev)*bq)+' шт'],null,['В коробе',bq?bq+' шт':'не заполнено',bq?'':'r'],['На паллете',p.boxes_per_pallet>0?p.boxes_per_pallet+' кор.':'не заполнено',p.boxes_per_pallet>0?'':'r']]})}><b>${qv}</b></td>${needCells(p)}${showAg?agCell(p,qv):''}<td class="n sep">${dist?S(p.rows,r=>r.dist):dash}</td></tr>`;
       if(OPEN!==p.product_id) continue;
       h+=`<tr class="sub"><td colspan="${NC}"><table class="ct"><tr><th>Кластер</th><th class="n">Спрос, шт/дн</th><th class="n">Остаток, шт</th><th class="n">В пути, шт</th><th class="n">Прошлые заявки, кор.</th><th class="n">Расчёт, кор.</th><th class="n">Заявлено, кор.</th>${dist?'<th class="n">Распределено, кор.</th>':''}</tr>`;
@@ -872,7 +883,7 @@ function renderT1(){
         const edR=ed&&!p.nobox&&!r.blocked;
         h+=`<tr${r.keep?'':' class="mute"'}><td>${esc(r.c)}</td><td class="n">${r.noSnap?dash:nf.format(r.ads)}</td><td class="n">${r.noSnap?dash:r.av}</td><td class="n">${r.noSnap?dash:r.tr}</td><td class="n">${r.noSnap&&!r.prev?dash:r.prev}</td><td class="n">${r.calc==null&&r.noSnap?dash:calcTxt}</td>
           <td class="n">${edR?`<input class="num" type="number" min="0" step="1" value="${r.req}" title="${r.manual?'Изменено вручную; очистите поле, чтобы вернуть к расчёту':'Идёт за расчётом'}" onchange="setReq(${p.product_id},'${esc(r.c)}',this.value)">${r.manual?'<div class="mute" style="font-size:.75em">✎ вручную</div>':''}`:r.req}</td>
-          ${dist?`<td class="n">${edD?`<input class="num" type="number" min="0" step="1" value="${r.dist??0}" onchange="setDist(${p.product_id},'${esc(r.c)}',this.value)">`:(r.dist??0)}</td>`:''}</tr>`;
+          ${dist?`<td class="n">${edD&&!distDoneOf(p.m)?`<input class="num" type="number" min="0" step="1" value="${r.dist??0}" onchange="setDist(${p.product_id},'${esc(r.c)}',this.value)">`:(r.dist??0)}</td>`:''}</tr>`;
       }
       h+=`</table></td></tr>`;
     }
@@ -1317,7 +1328,7 @@ function adPal(){ const P={}; MODEL.forEach(p=>{ if(!(p.boxes_per_pallet>0)) ret
 // сколько не хватает до нормы: >0 — добавить паллет, <0 — убрать, 0 — в норме (или кластер пуст)
 function adNeed(x){ if(!(x>1e-9)) return 0; if(x<0.8) return 0.8-x; const lo=Math.ceil(x/1.15-1e-9), hi=Math.floor(x/0.8+1e-9); if(lo<=hi) return 0;
   const n=Math.floor(x), m=Math.ceil(x), rem=x-1.15*n, add=0.8*m-x; return add<=rem?add:-rem; }
-function adStep2(){
+function adStep2(touch){
   const tgt=c=>WLT[c]?cov(WLT[c])+(Number(WLT[c].target_days)||0):0;
   for(let it=0;it<4000;it++){
     const P=adPal(), bad=Object.keys(P).map(c=>({c,n:adNeed(P[c])})).filter(x=>Math.abs(x.n)>1e-9).sort((a,b)=>Math.abs(a.n)-Math.abs(b.n));
@@ -1325,7 +1336,7 @@ function adStep2(){
     for(const {c,n} of bad){
       // ищем лучший перенос одного короба: в c (n>0) или из c (n<0)
       let best=null;
-      for(const p of MODEL){ const bpp=p.boxes_per_pallet; if(!(bpp>0)||!(p.box_qty>0)) continue;
+      for(const p of (touch||MODEL)){ const bpp=p.boxes_per_pallet; if(!(bpp>0)||!(p.box_qty>0)) continue;
         const rc=p.rows.find(r=>r.c===c&&adElig(r)); if(!rc) continue;
         for(const ro of p.rows){ if(ro===rc||!adElig(ro)) continue;
           const [from,to]=n>0?[ro,rc]:[rc,ro]; if(!(from.dist>0)||!(to.ads>0)) continue;
@@ -1349,6 +1360,40 @@ function openAd(){
 function closeAd(){document.getElementById('adModal').classList.remove('on');}
 async function adGo(){closeAd();await autoDist();}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeAd();});
+// 18.12.2026: авто-раскладка при открытии недели «Распределение» — не трогает товары подтвердивших менеджеров и помеченные «✎ вручную»
+async function autoRunDist(){
+  const pool=MODEL.filter(p=>!distDoneOf(p.m)&&!manualOf(p.product_id));
+  if(!pool.length) return;
+  const before=new Map(); MODEL.forEach(p=>p.rows.forEach(r=>before.set(p.product_id+'|'+r.c,r.dist||0)));
+  pool.forEach(adStep1); adStep2(pool);
+  const now=new Date().toISOString(), rows=[];
+  pool.forEach(p=>p.rows.forEach(r=>{ const b=before.get(p.product_id+'|'+r.c)||0; if((r.dist||0)!==b) rows.push(LINES.has(p.product_id+'|'+r.c)?{week:WEEK,product_id:p.product_id,cluster:r.c,distributed_boxes:r.dist||0,updated_at:now}:lineRow(p,r,{distributed_boxes:r.dist||0,updated_at:now})); }));
+  if(!rows.length) return;
+  const short=rows.filter(x=>!('requested_boxes' in x)), full=rows.filter(x=>'requested_boxes' in x);
+  try{ if(short.length) await upsert('purchase_lines',short,'week,product_id,cluster'); if(full.length) await upsert('purchase_lines',full,'week,product_id,cluster'); }catch(e){fail(e);}
+  render();
+}
+// подтверждение «Распределено» менеджером (18.12.2026): проверяем полную раскладку, фиксируем его товары; оба — неделя закрыта
+let D_M=null;
+function distConfirm(m){
+  if(ST()!=='distribution'||distDoneOf(m)) return;
+  const err=document.getElementById('err'); err.textContent='';
+  const ps=MODEL.filter(p=>p.m===m);
+  if(!ps.length){ err.textContent=`У ${MGR[m]} нет товаров в этой заявке.`; return; }
+  const bad=ps.filter(p=>S(p.rows,r=>r.dist||0)!==Math.min((p.ff||0)+(p.ag||0),reqOf(p)));
+  if(bad.length){ err.textContent=`У ${MGR[m]} распределено не всё (надо ровно min(ФФ + согласовано, заявлено)): ${bad.length} тов., напр. ${bad.slice(0,3).map(p=>p.offer_id).join(', ')}`; return; }
+  D_M=m; document.getElementById('dSub').textContent=`${MGR[m]} · ${ps.length} тов. · неделя ${ddmm(WEEK)}–${ddmm(addD(WEEK,6))}`;
+  document.getElementById('dModal').classList.add('on'); stepPopClose();
+}
+function closeD(){document.getElementById('dModal').classList.remove('on');D_M=null;}
+async function distDo(){
+  const m=D_M; closeD(); if(!m||ST()!=='distribution') return;
+  const w=WEEKS[WEEK], now=new Date().toISOString(), nb={...(w.demand_boost||{}),[m+'|dist']:true};
+  try{ await patchWeek({demand_boost:nb}); w.demand_boost=nb;
+    if(bothDistDone()) await patchWeek({status:'closed',confirmed_at:now}); }catch(e){fail(e);}
+  await loadWeek();
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeD();});
 async function autoDist(){
   const prods=MODEL.filter(p=>p.ag!=null||(p.ff||0)>0);
   const before=new Map(); MODEL.forEach(p=>p.rows.forEach(r=>before.set(p.product_id+'|'+r.c,r.dist||0)));
@@ -1361,8 +1406,13 @@ async function autoDist(){
 }
 async function setDist(pid,c,v){
   if(ST()!=='distribution') return;
-  const p=MODEL.find(x=>x.product_id===pid), r=p.rows.find(x=>x.c===c); r.dist=toInt(v);
-  try{ await upsert('purchase_lines',[{week:WEEK,product_id:pid,cluster:c,distributed_boxes:r.dist,updated_at:new Date().toISOString()}],'week,product_id,cluster'); }catch(e){fail(e);}
+  const p=MODEL.find(x=>x.product_id===pid); if(!p||distDoneOf(p.m)) return;   // товары подтвердившего менеджера не правятся
+  const r=p.rows.find(x=>x.c===c); r.dist=toInt(v);
+  try{
+    await upsert('purchase_lines',[{week:WEEK,product_id:pid,cluster:c,distributed_boxes:r.dist,updated_at:new Date().toISOString()}],'week,product_id,cluster');
+    // пометка «✎ вручную»: авто-раскладка такие товары больше не пересчитывает (18.12.2026)
+    const w=WEEKS[WEEK]; if(w&&!(w.demand_boost&&w.demand_boost['d:'+pid])){ const nb={...(w.demand_boost||{}),['d:'+pid]:true}; await patchWeek({demand_boost:nb}); w.demand_boost=nb; }
+  }catch(e){fail(e);}
   renderT1(); renderPal();
 }
 async function setBlocked(c,v){
@@ -1441,9 +1491,6 @@ async function nextStage(){
     if(st==='at_buyer'){
       // 18.12.2026: в «Распределение по кластерам» переводит только «Согласование» Анны в сводной заявке поставщику — ручного перехода здесь нет
       err.innerHTML=`Согласование — в <a href="${SUPPLY_URL}" target="_blank">сводной заявке поставщику</a>.`; return;
-    }else if(st==='distribution'){
-      if(!confirm('Подтвердить распределение и закрыть неделю?')) return;
-      await patchWeek({status:'closed',confirmed_at:new Date().toISOString()});
     }
     await loadBase(); await loadWeek();
   }catch(e){fail(e);}
@@ -1467,6 +1514,10 @@ const bothCreated=()=>createdOf('m1')&&createdOf('m2');
 // 16.12.2026: отправка закупщику — тоже индивидуально (флаг demand_boost['m1|sent'] / ['m2|sent']); неделя переходит к закупщику, когда отправили оба
 const sentOf=m=>{ const w=WEEKS[WEEK]; return !!(w&&w.demand_boost&&w.demand_boost[m+'|sent']); };
 const bothSent=()=>sentOf('m1')&&sentOf('m2');
+// 18.12.2026: подтверждение распределения по менеджерам и пометка ручных правок (в demand_boost недели, без нового SQL)
+const distDoneOf=m=>{ const w=WEEKS[WEEK]; return !!(w&&w.demand_boost&&w.demand_boost[m+'|dist']); };
+const bothDistDone=()=>distDoneOf('m1')&&distDoneOf('m2');
+const manualOf=pid=>{ const w=WEEKS[WEEK]; return !!(w&&w.demand_boost&&w.demand_boost['d:'+pid]); };
 // в заявке участвуют только товары тех, чья заявка создана; null — старая неделя без деления (все товары), или недели ещё нет
 // 16.12.2026: недели без наших флагов — старые (до автономных заявок) → показываем все товары, как раньше (иначе «заявки пропали»);
 // заявки ещё нет (недели нет) — пусто; есть флаги — только товары создавших.
@@ -1491,7 +1542,8 @@ function stepPopRender(){
   // 18.12.2026: одна строка на менеджера — создать → отправить (окно корректировки) → ✓ отправлено
   const made=m=>createdOf(m)||!!(st&&st!=='draft'), sent=m=>sentOf(m)||!!(st&&st!=='draft');
   const rowMS=m=>`<div class="spr"><b>${MGR[m]}</b>`+(!made(m)?`<button class="btn2"${rq} onclick="openSetFor('${m}')">Создать заявку</button>`:sent(m)?`<span class="done">✓ отправлено</span>`:`<button class="btn2"${rq} onclick="sendPart('${m}')">Отправить закупщику</button>`)+`</div>`;
-  const rows=i===0?['m1','m2'].map(rowMS).join(''):'';
+  const rowDist=m=>`<div class="spr"><b>${MGR[m]}</b>`+(distDoneOf(m)?`<span class="done">✓ распределено</span>`:`<button class="btn2" onclick="distConfirm('${m}')">Распределено</button>`)+`</div>`;
+  const rows=i===0?['m1','m2'].map(rowMS).join(''):(i===2?['m1','m2'].map(rowDist).join(''):'');
   pop.innerHTML=`<div class="spt">${esc(STAGES[i][1])}</div>`+rows+(act?`<div class="spa"><button class="btn2" onclick="stepGo(${i})">${esc(act)}</button></div>`:'');
   pop.classList.add('on');
 }
