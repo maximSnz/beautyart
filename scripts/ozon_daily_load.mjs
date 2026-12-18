@@ -499,7 +499,7 @@ if(!WRITE){ // проверка переноса: пересчитать уже 
 console.log('\n8. Лимиты ДРР',el());
 if(!SNAPSHOT){console.log('  день ≠ вчера — пропущено');}
 else try{
-  const NET_FLOOR=5, OZON_COMM_EDGE=300, OZON_COMM={low:23,high:51};
+  const NET_FLOOR=5, OZON_COMM_EDGE=300, OZON_COMM={low:24.5,high:52};
   const PULSE_PROP=new Set(['Выручка','Баллы за скидки','Возврат выручки','Вознаграждение за продажу','Возврат вознаграждения','Эквайринг','Программы партнёров','Продвижение бренда']);
   const med=a=>{const b=[...a].sort((x,y)=>x-y),m=b.length>>1;return b.length%2?b[m]:(b[m-1]+b[m])/2;};
   const calTo=addDays(TODAY,-8), calFrom=addDays(calTo,-27), p7From=addDays(TODAY,-7), p7To=addDays(TODAY,-1);
@@ -519,19 +519,19 @@ else try{
       if(c.charge_type==='Выручка'){g.gmv+=gv;g.sales+=qty;g.revP+=amt;}else if(c.charge_type==='Возврат выручки'){g.gmv+=gv;g.sales-=qty;g.revP+=amt;}});
     // pulseCal
     const W=[],WR={low:[],high:[]};let oqAll=0,orAll=0;
-    for(let i=0;i<4;i++){const f=addDays(calFrom,i*7);let gmv=0,prop=0,unit=0,revP=0,cogs=0,oq=0,orev=0,comm=0;
-      const T={low:{c:0,g:0},high:{c:0,g:0}};
-      for(let k=0;k<7;k++){const d=addDays(f,k),g=byDay.get(d);if(g){gmv+=g.gmv;prop+=g.prop;unit+=g.unit;revP+=g.revP;comm+=g.comm;cogs+=costAt(pid,d).cost*g.sales;}
+    for(let i=0;i<4;i++){const f=addDays(calFrom,i*7);let gmv=0,prop=0,unit=0,revP=0,cogs=0,oq=0,orev=0;
+      const T={low:{p:0,g:0},high:{p:0,g:0}};
+      for(let k=0;k<7;k++){const d=addDays(f,k),g=byDay.get(d);if(g){gmv+=g.gmv;prop+=g.prop;unit+=g.unit;revP+=g.revP;cogs+=costAt(pid,d).cost*g.sales;}
         const dq=SQ.get(o+'|'+d)||0,dr=SR_.get(o+'|'+d)||0;oq+=dq;orev+=dr;
-        // ставка ступени — медиана недельных ставок по ступени (как pulseCal в plan.html, 11.12.2026: медиана вместо Σ÷Σ)
-        if(g&&g.gmv>0&&dq>0&&dr>0){const s=T[dr/dq>OZON_COMM_EDGE?'high':'low'];s.c-=g.comm;s.g+=g.gmv;}}
+        // ставка ступени — удержания Ozon пропорционально цене (1 − нетто); медиана недельных ставок по ступени (как pulseCal в plan.html)
+        if(g&&g.gmv>0&&dq>0&&dr>0){const s=T[dr/dq>OZON_COMM_EDGE?'high':'low'];s.p+=g.prop;s.g+=g.gmv;}}
       oqAll+=oq;orAll+=orev;
-      if(T.low.g>0)WR.low.push(T.low.c/T.low.g);
-      if(T.high.g>0)WR.high.push(T.high.c/T.high.g);
-      if(gmv>0&&oq>0&&orev>0)W.push({b:gmv/orev,r:prop/gmv,r0:(prop-comm)/gmv,t:TAX_RATE*revP/gmv,u:(cogs-unit)/oq});}
+      if(T.low.g>0)WR.low.push(1-T.low.p/T.low.g);
+      if(T.high.g>0)WR.high.push(1-T.high.p/T.high.g);
+      if(gmv>0&&oq>0&&orev>0)W.push({b:gmv/orev,r:prop/gmv,t:TAX_RATE*revP/gmv,u:(cogs-unit)/oq});}
     if(!W.length){noCal++;continue;}
     const C={b:med(W.map(w=>w.b)),r:med(W.map(w=>w.r)),t:med(W.map(w=>w.t)),u:med(W.map(w=>w.u))},p0=oqAll>0?orAll/oqAll:null;
-    C.r0=med(W.map(w=>w.r0));C.comm={low:WR.low.length?med(WR.low):OZON_COMM.low/100,high:WR.high.length?med(WR.high):OZON_COMM.high/100};
+    C.r0=1;C.comm={low:WR.low.length?med(WR.low):OZON_COMM.low/100,high:WR.high.length?med(WR.high):OZON_COMM.high/100};
     // цена — средняя за 7 дней (как priceNow в pulseHtml); unitPct при ДРР 0 = маржинальность до рекламы
     const s7=sumQR(o,p7From,p7To),P=s7.q>0?s7.r/s7.q:p0;
     const pre=((C.r0-(P<=OZON_COMM_EDGE?C.comm.low:C.comm.high))-C.t-C.u/(P*C.b))*100;

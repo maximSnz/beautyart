@@ -2093,31 +2093,34 @@ function pulseByDay(chargeRows){
   });
   return m;
 }
-// Комиссия Ozon («Вознаграждение за продажу») зависит от цены: до 300 ₽ включительно ~23% суммы выкупа, выше — ~51% (данные ИП
-// и ООО 01–22.10.2026; в ООО у части категорий до 300 ₽ — 17%). Решение владельца 30.10.2026: граница — ровно 300 ₽ цены заказа.
-// Ставка каждой ступени — по дням окна, где цена заказа дня (выручка ÷ шт) в этой ступени: Σ комиссии ÷ Σ GMV этих дней; нет таких
-// дней — ставка по данным юрлиц (OZON_COMM). До 20.11.2026 ступень товара выбиралась по средней цене 4 недель — при смене цены
-// через 300 ₽ ставка одной ступени попадала в другую (MSK-DISP-4PLY-BLK: 23% «выше 300 ₽»).
-const OZON_COMM_EDGE=300, OZON_COMM={low:23,high:51};
+// Удержания Ozon, пропорциональные цене (комиссия «Вознаграждение за продажу» + эквайринг + программы партнёров + баллы за скидки),
+// зависят от цены заказа: до 300 ₽ включительно ~24,5 % суммы выкупа, выше — ~52 % (данные ИП и ООО, сверка 01–10.12.2026; медианы
+// нетто 75,5 % / 48,1 % по 18 товарам в каждой ступени). Граница — ровно 300 ₽ цены заказа (решение владельца 30.10.2026).
+// До 01.12.2026 это выглядело как комиссия 23 % / 51 %; с 01.12.2026 Ozon переразметил схему — «Вознаграждение за продажу» стало
+// ~5–13 %, а «Баллы за скидки» перестали начисляться, суммарные удержания не изменились. Поэтому ступень считается не по строке
+// «Вознаграждение за продажу», а по всем пропорциональным удержаниям Ozon (1 − нетто): иначе ступень получается обратной
+// (у дешёвых комиссия выше). Ставка ступени — по дням окна, где цена заказа дня (выручка ÷ шт) в этой ступени: 1 − Σ пропорциональных
+// ÷ Σ GMV этих дней; нет таких дней — ставка по данным юрлиц (OZON_COMM). r0 = 1: вся пропорциональная часть уходит в ступень.
+const OZON_COMM_EDGE=300, OZON_COMM={low:24.5,high:52};
 // Коэффициенты — медиана 4 недель заказов, закончившихся 8 дней назад (выкупы пришли): r = пропорциональные ÷ GMV,
 // t = налог × выручка P ÷ GMV, u = (себестоимость на дату × выкупленные шт − расходы на штуку) ÷ заказанные шт, b = GMV ÷ выручка заказов
 function pulseCal(pid,byDayCh,byDaySales,byDayRev,todayISO){
   const med=a=>{ const b=[...a].sort((x,y)=>x-y), m=b.length>>1; return b.length%2?b[m]:(b[m-1]+b[m])/2; };
   const to=addDaysISO(todayISO,-8), fr=addDaysISO(to,-27), W=[], WR={low:[],high:[]}; let oqAll=0,orAll=0;
-  for(let i=0;i<4;i++){ const f=addDaysISO(fr,i*7); let gmv=0,prop=0,unit=0,revP=0,cogs=0,oq=0,orev=0,comm=0;
-    const T={low:{c:0,g:0},high:{c:0,g:0}};
+  for(let i=0;i<4;i++){ const f=addDaysISO(fr,i*7); let gmv=0,prop=0,unit=0,revP=0,cogs=0,oq=0,orev=0;
+    const T={low:{p:0,g:0},high:{p:0,g:0}};
     for(let k=0;k<7;k++){ const d=addDaysISO(f,k), g=byDayCh.get(d);
-      if(g){ gmv+=g.gmv; prop+=g.prop; unit+=g.unit; revP+=g.revP; comm+=g.comm; cogs+=costAt(pid,d).cost*g.sales; }
+      if(g){ gmv+=g.gmv; prop+=g.prop; unit+=g.unit; revP+=g.revP; cogs+=costAt(pid,d).cost*g.sales; }
       const dq=byDaySales.get(d)||0, dr=byDayRev.get(d)||0; oq+=dq; orev+=dr;
-      if(g&&g.gmv>0&&dq>0&&dr>0){ const s=T[dr/dq>OZON_COMM_EDGE?'high':'low']; s.c-=g.comm; s.g+=g.gmv; } }
+      if(g&&g.gmv>0&&dq>0&&dr>0){ const s=T[dr/dq>OZON_COMM_EDGE?'high':'low']; s.p+=g.prop; s.g+=g.gmv; } }
     oqAll+=oq; orAll+=orev;
-    if(T.low.g>0)WR.low.push(T.low.c/T.low.g);
-    if(T.high.g>0)WR.high.push(T.high.c/T.high.g);
-    if(gmv>0&&oq>0&&orev>0)W.push({b:gmv/orev,r:prop/gmv,r0:(prop-comm)/gmv,t:TAX_RATE*revP/gmv,u:(cogs-unit)/oq}); }
+    if(T.low.g>0)WR.low.push(1-T.low.p/T.low.g);
+    if(T.high.g>0)WR.high.push(1-T.high.p/T.high.g);
+    if(gmv>0&&oq>0&&orev>0)W.push({b:gmv/orev,r:prop/gmv,t:TAX_RATE*revP/gmv,u:(cogs-unit)/oq}); }
   const C={ok:W.length>0,from:fr,to,p0:oqAll>0?orAll/oqAll:null};
   if(C.ok){ C.b=med(W.map(w=>w.b)); C.r=med(W.map(w=>w.r)); C.t=med(W.map(w=>w.t)); C.u=med(W.map(w=>w.u));
-    // r0 — пропорциональные без комиссии; комиссия — по ступени цены: ставка ступени — медиана недельных ставок (как r0), иначе ставка юрлиц
-    C.r0=med(W.map(w=>w.r0));
+    // r0 = 1: вся пропорциональная часть — в ступени (удержания Ozon по цене); ставка ступени — медиана недельных ставок, иначе ставка юрлиц
+    C.r0=1;
     C.comm={low:WR.low.length?med(WR.low):OZON_COMM.low/100,high:WR.high.length?med(WR.high):OZON_COMM.high/100,lowOwn:WR.low.length>0,highOwn:WR.high.length>0}; }
   return C;
 }
@@ -2191,14 +2194,13 @@ function unitCalc(pid){
   if(!(P>0)){ res.innerHTML='<div class="psub">Введите цену больше 0.</div>'; grid.innerHTML=''; document.getElementById('unitinfo_'+pid).innerHTML=''; return; }
   const m=U.planPct;
   const bg=v=>v<NET_FLOOR?'background:rgba(227,61,120,0.30);':(m!=null&&v<m?'background:rgba(253,224,71,0.45);':'background:rgba(22,163,74,0.30);');
-  const cr=unitComm(C,P), r=unitR(C,P), G=P*C.b, com=G*cr, cut=G*(1-C.r0), tax=G*C.t, ads=P*D/100, mar=G*(r-C.t)-C.u-ads, pct=mar/G*100;
+  const cr=unitComm(C,P), r=unitR(C,P), G=P*C.b, com=G*cr, tax=G*C.t, ads=P*D/100, mar=G*(r-C.t)-C.u-ads, pct=mar/G*100;
   const row=(n,v,share,tip,b)=>`<tr${b?' style="font-weight:700"':''}><td style="text-align:left;white-space:normal;min-width:140px;max-width:190px" title="${esc(tip||'')}">${n}</td><td class="num">${v<0?'−':''}${fmt2(Math.abs(Math.round(v*100)/100))} ₽</td><td class="num" style="color:#64748b">${share==null?'':f1(share)+'%'}</td></tr>`;
   // слева — расчёт на 1 заказ, в середине — матрица «цена × ДРР», справа — выводы (блок ниже по высоте)
   let h=`<div><table class="pulsetable" style="font-size:.86em"><thead><tr><th style="text-align:left">На 1 заказ</th><th>₽</th><th>% выкупа</th></tr></thead><tbody>`
     +row('Цена заказа',P,null,'Цена, которую видит покупатель при заказе')
     +row(`Сумма выкупа (выкупается ${f1(C.b*100)}%)`,G,100,'Сколько в среднем выкупают с одного заказа: часть заказов отменяют или не забирают; сюда же входят баллы Ozon')
-    +row(`Комиссия Ozon (${P<=OZON_COMM_EDGE?'до':'выше'} ${OZON_COMM_EDGE} ₽)`,-com,-cr*100,`Вознаграждение за продажу: до ${OZON_COMM_EDGE} ₽ включительно — ${f1(C.comm.low*100)}%, выше — ${f1(C.comm.high*100)}% суммы выкупа${` (до 300 ₽ — по данным ${C.comm.lowOwn?'товара':'юрлиц'}, выше — по данным ${C.comm.highOwn?'товара':'юрлиц'})`}`)
-    +row('Прочие удержания и баллы, пропорциональные цене',-cut,-(1-C.r0)*100,'Эквайринг, программы партнёров, баллы за скидки и т. п. — растут вместе с ценой')
+    +row(`Удержания Ozon, пропорциональные цене (${P<=OZON_COMM_EDGE?'до':'выше'} ${OZON_COMM_EDGE} ₽)`,-com,-cr*100,`Всё, что Ozon удерживает пропорционально цене: комиссия, эквайринг, программы партнёров, баллы за скидки. До ${OZON_COMM_EDGE} ₽ включительно — ${f1(C.comm.low*100)}% суммы выкупа, выше — ${f1(C.comm.high*100)}%${` (до 300 ₽ — по данным ${C.comm.lowOwn?'товара':'юрлиц'}, выше — по данным ${C.comm.highOwn?'товара':'юрлиц'})`}`)
     +row('Налог',-tax,-C.t*100,'3% от выручки P')
     +row('Логистика, возвраты, упаковка и себестоимость',-C.u,-C.u/G*100,'Расходы на заказанную штуку — от цены не зависят')
     +row(`Реклама (ДРР ${f1(D)}% от цены заказа)`,-ads,-ads/G*100,'Реклама на один заказ')
@@ -2348,8 +2350,7 @@ async function pulseData(pid,offer){
   });
   const limTip=cal.ok
     ?`Лимиты считаются от цены дня — одна цена, один лимит. Коэффициенты — медиана 4 недель заказов ${ddmm(cal.from)}–${ddmm(cal.to)} (выкупы по ним уже пришли):\n`
-      +`• комиссия Ozon — ${f1(cal.comm.low*100)}% суммы выкупов при цене до ${OZON_COMM_EDGE} ₽ включительно, ${f1(cal.comm.high*100)}% — выше;\n`
-      +`• эквайринг, баллы и другие удержания, пропорциональные цене, — ${f1((1-cal.r0)*100)}%;\n`
+      +`• удержания Ozon, пропорциональные цене (комиссия, эквайринг, программы партнёров, баллы за скидки), — ${f1(cal.comm.low*100)}% суммы выкупов при цене до ${OZON_COMM_EDGE} ₽ включительно, ${f1(cal.comm.high*100)}% — выше;\n`
       +`• логистика, доставка, возвраты, упаковка и себестоимость — ${fmt(cal.u)} ₽ на заказанную штуку (от цены не зависят);\n`
       +`• налог — ${f1(cal.t*100)}% суммы выкупов; выкупается ${f1(cal.b*100)}% выручки заказов.\n`
       +`Маржинальность до рекламы при цене P = ${f1((cal.r0-cal.comm.low-cal.t)*100)}% (до ${OZON_COMM_EDGE} ₽) или ${f1((cal.r0-cal.comm.high-cal.t)*100)}% (выше) − ${fmt(cal.u)} ₽ ÷ (P × ${f1(cal.b*100)}%).\n`
@@ -2597,8 +2598,8 @@ function groupUnitCalc(gk){
   const pct=tot.mar/tot.G*100, D=tot.ads/tot.P*100;
   const row=(n,v,share,b)=>`<tr${b?' style="font-weight:700"':''}><td style="text-align:left;white-space:normal;min-width:140px;max-width:190px">${n}</td><td class="num">${v<0?'−':''}${fmt2(Math.abs(Math.round(v*100)/100))} ₽</td><td class="num" style="color:#64748b">${share==null?'':f1(share)+'%'}</td></tr>`;
   res.innerHTML=`<table class="pulsetable" style="font-size:.86em"><thead><tr><th style="text-align:left">Средний заказ группы</th><th>₽</th><th>% выкупа</th></tr></thead><tbody>`
-    +row('Цена заказа',tot.P,null)+row('Сумма выкупа',tot.G,100)+row('Комиссия Ozon',-tot.com,-tot.com/tot.G*100)
-    +row('Прочие удержания и баллы',-tot.cut,-tot.cut/tot.G*100)+row('Налог',-tot.tax,-tot.tax/tot.G*100)
+    +row('Цена заказа',tot.P,null)+row('Сумма выкупа',tot.G,100)+row('Удержания Ozon, пропорциональные цене',-tot.com,-tot.com/tot.G*100)
+    +row('Налог',-tot.tax,-tot.tax/tot.G*100)
     +row('Логистика, возвраты, упаковка и себестоимость',-tot.u,-tot.u/tot.G*100)+row(`Реклама (ДРР ${f1(D)}%)`,-tot.ads,-tot.ads/tot.G*100)
     +row('Маржа на заказ',tot.mar,pct,true)+`</tbody></table>`;
   info.innerHTML=`<div style="padding:4px 10px;border-radius:8px;${bg(pct,m)}"><b>Маржинальность группы: ${f1(pct)}%</b>${m!=null?` (план ${f1(m)}%)`:''}</div>`
