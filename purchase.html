@@ -1390,7 +1390,7 @@ async function distDo(){
   const m=D_M; closeD(); if(!m||ST()!=='distribution') return;
   const w=WEEKS[WEEK], now=new Date().toISOString(), nb={...(w.demand_boost||{}),[m+'|dist']:true};
   try{ await patchWeek({demand_boost:nb}); w.demand_boost=nb;
-    if(bothDistDone()) await patchWeek({status:'closed',confirmed_at:now}); }catch(e){fail(e);}
+    if(bothDistDone()){ await patchWeek({status:'closed',confirmed_at:now}); w.status='closed'; } }catch(e){fail(e);}
   await loadWeek();
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeD();});

@@ -1024,7 +1024,7 @@ async function distDo(){
   closeD(); if(ST()!=='distribution') return;
   const w=WEEKS[WEEK], now=new Date().toISOString(), nb={...(w.demand_boost||{}),'m1|dist':true};
   try{ await patchWeek({demand_boost:nb}); w.demand_boost=nb;
-    await patchWeek({status:'closed',confirmed_at:now}); }catch(e){fail(e);}
+    await patchWeek({status:'closed',confirmed_at:now}); w.status='closed'; }catch(e){fail(e);}
   await loadWeek();
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeD();stepPopClose();}});
