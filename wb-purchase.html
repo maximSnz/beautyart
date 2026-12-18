@@ -549,6 +549,7 @@ function build(){
 }
 const buyOf=p=>Math.max(p.req-p.ff,0);
 const secOf=p=>p.ff+(p.ag||0);               // обеспечено = на ФФ + согласовано
+const distTot=p=>Math.min(secOf(p),p.req);  // 18.12.2026: раскладываем не больше заявленного
 const distSum=p=>p.dist?Object.values(p.dist).reduce((a,b)=>a+(b||0),0):0;
 const supOf=p=>p.supplier||'—';
 const isDev=p=>p.ag!=null&&secOf(p)!==p.req;
@@ -703,17 +704,17 @@ function renderT1(){
   document.getElementById('needNote').innerHTML=!NEED_ST||NEED_ST==='draft'?` <span class="warn">Потребность WB за ${mlbl} ${NEED_ST?'в черновике':'ещё не создана'} — показан расчёт на сегодня, как в «Потребности на месяц WB».</span>`:'';
 }
 // распределение по СЦ: до «Согласовано» — подсказка по долям спроса от заявленного; после — сохранённое, Илья правит на шаге «Распределение»
-function distOf(p){ const st=ST(); if((st==='distribution'||st==='closed')&&p.dist) return p.dist; return splitBoxes(st==='distribution'||st==='closed'?secOf(p):p.req,scShares(p.chrt_id)); }
+function distOf(p){ const st=ST(); if((st==='distribution'||st==='closed')&&p.dist) return p.dist; return splitBoxes(st==='distribution'||st==='closed'?distTot(p):p.req,scShares(p.chrt_id)); }
 function renderT3(){
-  const st=ST(), dist=st==='distribution'||st==='closed', ed=st==='distribution', v=vis().filter(p=>(dist?secOf(p):p.req)>0);
+  const st=ST(), dist=st==='distribution'||st==='closed', ed=st==='distribution', v=vis().filter(p=>(dist?distTot(p):p.req)>0);
   let h=`<thead><tr><th class="sub">Размер</th><th class="sub n">${dist?'Обеспечено':'Заявлено'}, кор.</th>${SCS.map(s=>`<th class="sub n">${esc(s)}</th>`).join('')}<th class="sub n">Σ по СЦ</th></tr></thead><tbody>`;
   if(!v.length) h+=`<tr><td colspan="${SCS.length+3}" class="mute">Нет коробов для распределения</td></tr>`;
   for(const p of v){
-    const tot=dist?secOf(p):p.req, d=distOf(p), sum=Object.values(d).reduce((a,b)=>a+(b||0),0), sh=scShares(p.chrt_id);
+    const tot=dist?distTot(p):p.req, d=distOf(p), sum=Object.values(d).reduce((a,b)=>a+(b||0),0), sh=scShares(p.chrt_id);
     h+=`<tr><td><b>${esc(art(p))}</b><div class="pname">${esc(p.title)}</div></td><td class="n">${tot}</td>${SCS.map(s=>`<td class="n" title="доля спроса ${nf.format((sh[s]||0)*100)}%">${ed?`<input class="num" type="number" min="0" step="1" value="${d[s]||0}" onchange="setDist(${p.chrt_id},'${esc(s)}',this.value)">`:(d[s]||0)}</td>`).join('')}<td class="n ${sum!==tot?'bad':''}" title="${sum!==tot?'Сумма по СЦ не равна '+(dist?'обеспеченному':'заявленному'):''}">${sum}</td></tr>`;
   }
   const tots={}; v.forEach(p=>{const d=distOf(p); SCS.forEach(s=>tots[s]=(tots[s]||0)+(d[s]||0));});
-  if(v.length) h+=`<tr class="mgroup"><td>Итого</td><td class="n">${S(v,p=>dist?secOf(p):p.req)}</td>${SCS.map(s=>`<td class="n">${tots[s]||0}</td>`).join('')}<td class="n">${Object.values(tots).reduce((a,b)=>a+b,0)}</td></tr>`;
+  if(v.length) h+=`<tr class="mgroup"><td>Итого</td><td class="n">${S(v,p=>dist?distTot(p):p.req)}</td>${SCS.map(s=>`<td class="n">${tots[s]||0}</td>`).join('')}<td class="n">${Object.values(tots).reduce((a,b)=>a+b,0)}</td></tr>`;
   document.getElementById('t3').innerHTML=h+'</tbody>';
 }
 function palStatus(x){
@@ -903,7 +904,7 @@ async function nextStage(){
       await upsert('wb_purchase_lines',MODEL.filter(p=>p.keep).map(p=>lineRow(p,{updated_at:now})),'week,chrt_id');
       await patchWeek({status:'at_buyer',submitted_at:now});
     }else if(st==='distribution'){
-      const bad=MODEL.filter(p=>secOf(p)>0&&distSum(p)!==secOf(p));
+      const bad=MODEL.filter(p=>distTot(p)>0&&distSum(p)!==distTot(p));
       if(bad.length){ err.textContent=`Сумма по СЦ не равна обеспеченному: ${bad.length} разм., напр. ${bad.slice(0,3).map(art).join(', ')}`; return; }
       if(!confirm('Подтвердить распределение и закрыть неделю?')) return;
       await patchWeek({status:'closed',confirmed_at:new Date().toISOString()});
@@ -926,8 +927,8 @@ function adNeed(x){ if(!(x>1e-9)) return 0; if(x<0.8) return 0.8-x; const lo=Mat
   const n=Math.floor(x), m=Math.ceil(x), rem=x-1.15*n, add=0.8*m-x; return add<=rem?add:-rem; }
 function adPal(ps){ const P={}; ps.forEach(p=>{ if(!(p.boxes_per_pallet>0)) return; Object.entries(p.dist||{}).forEach(([s,k])=>{ if(k) P[s]=(P[s]||0)+k/p.boxes_per_pallet; }); }); return P; }
 function autoDistCalc(ps){
-  ps.forEach(p=>{ p.sh=scShares(p.chrt_id); p.dist=splitBoxes(secOf(p),p.sh); });
-  const ratio=(p,s,k)=>p.sh[s]>0?k/(p.sh[s]*secOf(p)):Infinity;
+  ps.forEach(p=>{ p.sh=scShares(p.chrt_id); p.dist=splitBoxes(distTot(p),p.sh); });
+  const ratio=(p,s,k)=>p.sh[s]>0?k/(p.sh[s]*distTot(p)):Infinity;
   for(let it=0;it<4000;it++){
     const P=adPal(ps), bad=SCS.map(c=>({c,n:adNeed(P[c]||0)})).filter(x=>Math.abs(x.n)>1e-9).sort((a,b)=>Math.abs(a.n)-Math.abs(b.n));
     let moved=false;
@@ -950,7 +951,7 @@ function autoDistCalc(ps){
 }
 async function autoDist(){
   if(ST()!=='distribution') return;
-  const ps=MODEL.filter(p=>secOf(p)>0);
+  const ps=MODEL.filter(p=>distTot(p)>0);
   if(!confirm(`Автораспределение перезапишет распределение по СЦ у ${ps.length} размеров: по долям спроса округов, с подгонкой паллет к норме. Продолжить?`)) return;
   autoDistCalc(ps);
   const now=new Date().toISOString(), rows=[];

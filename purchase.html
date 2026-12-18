@@ -1294,11 +1294,11 @@ async function setReq(pid,c,v){
 function adDays(p,r,dist){ return r.ads>0?((r.av||0)+(r.tr||0)+((r.prev||0)+dist)*(p.box_qty||0))/r.ads:Infinity; }
 function adElig(r){ return !r.blocked&&!r.inactive; }
 function adStep1(p){
-  const tot=(p.ff||0)+(p.ag||0), rows=p.rows.filter(adElig);
+  const rows=p.rows.filter(adElig), tot=Math.min((p.ff||0)+(p.ag||0),S(rows,r=>r.req));   // 18.12.2026: не больше заявленного
   p.rows.forEach(r=>r.dist=0); if(!tot||!rows.length) return;
   const dem=rows.filter(r=>r.ads>0);
   if(!dem.length||!(p.box_qty>0)){ distribute(p); return; }
-  for(let k=0;k<tot;k++){ let best=null,bd=Infinity; for(const r of dem){ const d=adDays(p,r,r.dist); if(d<bd||(d===bd&&r.ads>best.ads)){bd=d;best=r;} } best.dist++; }
+  for(let k=0;k<tot;k++){ let best=null,bd=Infinity; for(const r of dem){ if(r.dist>=r.req) continue; const d=adDays(p,r,r.dist); if(d<bd||(d===bd&&r.ads>best.ads)){bd=d;best=r;} } if(!best) break; best.dist++; }
 }
 function adPal(){ const P={}; MODEL.forEach(p=>{ if(!(p.boxes_per_pallet>0)) return; p.rows.forEach(r=>{ if(r.dist) P[r.c]=(P[r.c]||0)+r.dist/p.boxes_per_pallet; }); }); return P; }
 // сколько не хватает до нормы: >0 — добавить паллет, <0 — убрать, 0 — в норме (или кластер пуст)
@@ -1508,9 +1508,10 @@ async function prevStage(to){
 // обеспечено = ФФ + согласовано → по кластерам пропорционально заявленному (в нём уже учтены остатки и транзит);
 // при 100% согласования каждый кластер получает ровно заявленное; остаток округления — по большей дробной части
 function distribute(p){
-  const tot=p.ff+(p.ag||0), w=p.rows.filter(r=>r.req>0);
-  p.rows.forEach(r=>r.dist=0); if(!tot||!w.length) return;
-  const base=S(w,r=>r.req), key=r=>r.req;
+  const w=p.rows.filter(r=>r.req>0);
+  p.rows.forEach(r=>r.dist=0); if(!w.length) return;
+  const base=S(w,r=>r.req), key=r=>r.req, tot=Math.min(p.ff+(p.ag||0),base);   // 18.12.2026: раскладываем не больше заявленного
+  if(!tot) return;
   let used=0; const parts=w.map(r=>{const x=tot*key(r)/base,f=Math.floor(x);used+=f;return {r,f,rem:x-f};});
   parts.sort((a,b)=>b.rem-a.rem||key(b.r)-key(a.r)||b.r.ads-a.r.ads);
   for(let i=0;i<tot-used&&i<parts.length;i++) parts[i].f++;
