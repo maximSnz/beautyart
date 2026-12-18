@@ -715,11 +715,11 @@ function render(){
   document.querySelectorAll('[data-f]').forEach(b=>b.classList.toggle('on',b.dataset.f===F));
   document.getElementById('wlbl').textContent=`${ddmm(WEEK)}–${ddmm(addD(WEEK,6))}`;
   document.getElementById('nextW').disabled=WEEK>=MAXW;
-  const stIdx=st?STAGES.findIndex(s=>s[0]===st):-1;
+  const fin=finalDoneOf(), stIdx=fin?STAGES.length:(st?STAGES.findIndex(s=>s[0]===st):-1);
   // анимация: стадия недели сменилась (та же неделя) — новая активная «выпрыгивает», пройденные — зеленеют
   const moved=STEP_SEEN.week===WEEK&&STEP_SEEN.st!==st, was=STEP_SEEN.st?STAGES.findIndex(x=>x[0]===STEP_SEEN.st):-1; STEP_SEEN={week:WEEK,st};
   document.getElementById('steps').innerHTML=STAGES.map((s,i)=>{
-    const fwd=i===stIdx+1&&(stIdx<0?i===0:true), back=i<stIdx;
+    const fwd=!fin&&i===stIdx+1&&(stIdx<0?i===0:true), back=!fin&&i<stIdx;
     // вперёд: нет недели — создать; черновик — заявки менеджеров (создать/отправить); у закупщика — сводная заявка (согласование там); распределение — закрыть
     // 18.12.2026: у каждого этапа своё меню; анимация — пока этап не доделан (создать/отправить)
     const act=!st?(i===0?'Настроить расчёт и создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Возврат на шаг временно выключен':(st==='draft'&&i===0&&!bothSent())?'Меню: создать и отправить заявки':(st==='distribution'&&i===2&&!bothDistDone())?'Меню: подтвердить распределение':'';
@@ -1517,6 +1517,7 @@ const bothSent=()=>sentOf('m1')&&sentOf('m2');
 // 18.12.2026: подтверждение распределения по менеджерам и пометка ручных правок (в demand_boost недели, без нового SQL)
 const distDoneOf=m=>{ const w=WEEKS[WEEK]; return !!(w&&w.demand_boost&&w.demand_boost[m+'|dist']); };
 const bothDistDone=()=>distDoneOf('m1')&&distDoneOf('m2');
+const finalDoneOf=()=>{ const w=WEEKS[WEEK]; return !!(w&&w.demand_boost&&w.demand_boost['closed|done']); };   // 18.12.2026: этап «Закрыта» завершён Анной
 const manualOf=pid=>{ const w=WEEKS[WEEK]; return !!(w&&w.demand_boost&&w.demand_boost['d:'+pid]); };
 // в заявке участвуют только товары тех, чья заявка создана; null — старая неделя без деления (все товары), или недели ещё нет
 // 16.12.2026: недели без наших флагов — старые (до автономных заявок) → показываем все товары, как раньше (иначе «заявки пропали»);

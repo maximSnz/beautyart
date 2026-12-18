@@ -583,6 +583,7 @@ function build(){
 const buyOf=p=>Math.max(p.req-p.ff,0);
 const secOf=p=>p.ff+(p.ag||0);               // обеспечено = на ФФ + согласовано
 const distTot=p=>Math.min(secOf(p),p.req);  // 18.12.2026: раскладываем не больше заявленного
+const finalDoneOf=()=>{ const w=WEEKS[WEEK]; return !!(w&&w.demand_boost&&w.demand_boost['closed|done']); };   // 18.12.2026: этап «Закрыта» завершён Анной
 const distSum=p=>p.dist?Object.values(p.dist).reduce((a,b)=>a+(b||0),0):0;
 const supOf=p=>p.supplier||'—';
 const isDev=p=>p.ag!=null&&secOf(p)!==p.req;
@@ -675,11 +676,11 @@ const pkMiss=p=>{const m=[p.box_qty>0?'':'«в коробе»',p.boxes_per_palle
 function render(){
   const st=ST();
   document.getElementById('wlbl').textContent=`${ddmm(WEEK)}–${ddmm(addD(WEEK,6))}`;
-  const stIdx=st?STAGES.findIndex(s=>s[0]===st):-1;
+  const fin=finalDoneOf(), stIdx=fin?STAGES.length:(st?STAGES.findIndex(s=>s[0]===st):-1);
   // стадии — щелчком (как заявка Ozon): следующая — вперёд, пройденная — назад; анимация смены стадии
   const moved=STEP_SEEN.week===WEEK&&STEP_SEEN.st!==st, was=STEP_SEEN.st?STAGES.findIndex(x=>x[0]===STEP_SEEN.st):-1; STEP_SEEN={week:WEEK,st};
   document.getElementById('steps').innerHTML=STAGES.map((s,i)=>{
-    const fwd=i===stIdx+1, back=i<stIdx;
+    const fwd=!fin&&i===stIdx+1, back=!fin&&i<stIdx;
     const act=!st?(i===0?'＋ Создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Возврат на шаг временно выключен':(st==='distribution'&&i===2&&!distDoneOf())?'Меню: подтвердить распределение':'';
     const cls=['step',i===stIdx?'on':i<stIdx?'done':'',(i===2||(act&&!back))?'go':'',back?'back':'',moved&&(i===stIdx||(i<stIdx&&i>=was))?'pop':''].filter(Boolean).join(' ');
     const onclick=i===2?'stepMenu(2,this)':(act?`stepClick(${i},this)`:'');
