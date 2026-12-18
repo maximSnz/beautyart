@@ -413,7 +413,7 @@ const MGR={m1:'Илья',m2:'Ольга'};
 // 16.12.2026: из стадий убраны дни недели (решение владельца)
 const STAGES=[['draft','Заявка менеджера'],['at_buyer','Закупщик: ФФ и согласование'],['distribution','Распределение по кластерам'],['closed','Закрыта']];
 // «Согласовано», ФФ, согласовано и факт — в сводной заявке поставщику (beautyart-home/supply.html, 16.11.2026): здесь блок закупщика — только просмотр
-const STAGE_BTN={draft:'Отправить закупщику',distribution:'Подтвердить распределение'};
+const STAGE_BTN={distribution:'Подтвердить распределение'};
 const SUPPLY_URL='https://maximsnz.github.io/beautyart-home/supply.html';
 const LT_F=['force_majeure_days','approval_days','supplier_to_ff_days','ff_assembly_days','ff_to_ozon_days','acceptance_days'];
 const LT_H=['Форс-мажор','Согласование','Поставщик → ФФ','Сборка на ФФ','ФФ → Ozon','Приёмка'];
@@ -696,10 +696,9 @@ function render(){
   const moved=STEP_SEEN.week===WEEK&&STEP_SEEN.st!==st, was=STEP_SEEN.st?STAGES.findIndex(x=>x[0]===STEP_SEEN.st):-1; STEP_SEEN={week:WEEK,st};
   document.getElementById('steps').innerHTML=STAGES.map((s,i)=>{
     const fwd=i===stIdx+1&&(stIdx<0?i===0:true), back=i<stIdx;
-    // вперёд: нет недели — создать; черновик — отправить закупщику; у закупщика — сводная заявка (согласование там); распределение — закрыть
-    // 16.12.2026: пока не созданы обе заявки — стадия «Заявка менеджера» шевелится при наведении (в ней меню создания)
-    // 16.12.2026: у каждого этапа своё меню; анимация — пока этап не доделан (создать/отправить)
-    const act=!st?(i===0?'Настроить расчёт и создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Вернуть сюда':(st==='draft'&&i===0&&!bothCreated())?'Меню: создать заявки Ильи и Ольги':(st==='draft'&&i===1&&!bothSent())?'Меню: отправить закупщику':'';
+    // вперёд: нет недели — создать; черновик — заявки менеджеров (создать/отправить); у закупщика — сводная заявка (согласование там); распределение — закрыть
+    // 18.12.2026: у каждого этапа своё меню; анимация — пока этап не доделан (создать/отправить)
+    const act=!st?(i===0?'Настроить расчёт и создать заявку':''):fwd?(st==='at_buyer'?'Согласование — в сводной заявке ↗':STAGE_BTN[st]?STAGE_BTN[st]+' →':''):back?'↩ Вернуть сюда':(st==='draft'&&i===0&&!bothSent())?'Меню: создать и отправить заявки':'';
     const cls=['step',i===stIdx?'on':i<stIdx?'done':'',act&&!back?'go':'',back?'back':'',moved&&(i===stIdx||(i<stIdx&&i>=was))?'pop':''].filter(Boolean).join(' ');
     return `<div class="${cls}" data-i="${i}" onclick="stepMenu(${i},this)" title="${esc(act||'Меню стадии')}">${i<stIdx?'✓ ':''}${s[1]}${!st||i===0?reqMark():''}</div>`;
   }).join('');
@@ -1461,7 +1460,7 @@ const bothSent=()=>sentOf('m1')&&sentOf('m2');
 const reqMgrs=()=>{ const w=WEEKS[WEEK]; if(!w) return new Set(); const b=w.demand_boost||{};
   if(!('m1|created' in b)&&!('m2|created' in b)) return null;
   const s=new Set(); if(b['m1|created'])s.add('m1'); if(b['m2|created'])s.add('m2'); return s; };
-const reqMark=()=>`<span class="stw">Илья ${createdOf('m1')?'✓':'—'} · Ольга ${createdOf('m2')?'✓':'—'}</span>`;
+const reqMark=()=>`<span class="stw">Илья ${sentOf('m1')?'✓':'—'} · Ольга ${sentOf('m2')?'✓':'—'}</span>`;
 function stepPopClose(){ const p=document.getElementById('stepPop'); if(p) p.classList.remove('on'); STEP_I=-1; }
 function stepMenu(i,el){ const p=document.getElementById('stepPop'); if(!p) return;
   if(p.classList.contains('on')&&STEP_I===i){ stepPopClose(); return; }
@@ -1472,15 +1471,14 @@ function stepPopRender(){
   const pop=document.getElementById('stepPop'); if(!pop||STEP_I<0) return;
   const i=STEP_I, st=ST(), cur=st?STAGES.findIndex(s=>s[0]===st):-1;
   const fwd=i===cur+1, back=i<cur;
-  // 16.12.2026: в меню «Заявка менеджера» и «Закупщик» — только по кнопке на менеджера; «дополнительной» общей кнопки нет
-  const act=back?'↩ Вернуть сюда':(!st||(st==='draft'&&i===1))?'':(st==='at_buyer'&&fwd?'Согласование — в сводной заявке ↗':(fwd&&STAGE_BTN[st]?STAGE_BTN[st]+' →':''));
+  // 18.12.2026: отправка закупщику перенесена в стадию «Заявка менеджера» (создать → отправить → ✓); у «Закупщика» действий нет —
+  // только переход в сводную заявку поставщику
+  const act=back?'↩ Вернуть сюда':(!st||(st==='draft'&&i===1))?'':(st==='at_buyer'&&i<=cur+1?'Согласование — в сводной заявке ↗':(fwd&&STAGE_BTN[st]?STAGE_BTN[st]+' →':''));
   const rq=HAS_BOOST?'':' disabled title="Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql"';
-  // 16.12.2026: у каждого этапа своё меню — «Создать заявку» под «Заявкой менеджера», «Отправить закупщику» под «Закупщиком»;
-  // в пройденных стадиях (не черновик) заявка уже создана и отправлена — показываем отметки, а не кнопки
+  // 18.12.2026: одна строка на менеджера — создать → отправить (окно корректировки) → ✓ отправлено
   const made=m=>createdOf(m)||!!(st&&st!=='draft'), sent=m=>sentOf(m)||!!(st&&st!=='draft');
-  const rowCreate=m=>`<div class="spr"><b>${MGR[m]}</b>`+(made(m)?`<span class="done">✓ заявка создана</span>`:`<button class="btn2"${rq} onclick="openSetFor('${m}')">Создать заявку</button>`)+`</div>`;
-  const rowSend=m=>`<div class="spr"><b>${MGR[m]}</b>`+(made(m)?(sent(m)?`<span class="done">✓ отправлено</span>`:`<button class="btn2"${rq} onclick="sendPart('${m}')">Отправить закупщику</button>`):`<span class="mute">заявка не создана</span>`)+`</div>`;
-  const rows=i===0?['m1','m2'].map(rowCreate).join(''):(i===1?['m1','m2'].map(rowSend).join(''):'');
+  const rowMS=m=>`<div class="spr"><b>${MGR[m]}</b>`+(!made(m)?`<button class="btn2"${rq} onclick="openSetFor('${m}')">Создать заявку</button>`:sent(m)?`<span class="done">✓ отправлено</span>`:`<button class="btn2"${rq} onclick="sendPart('${m}')">Отправить закупщику</button>`)+`</div>`;
+  const rows=i===0?['m1','m2'].map(rowMS).join(''):'';
   pop.innerHTML=`<div class="spt">${esc(STAGES[i][1])}</div>`+rows+(act?`<div class="spa"><button class="btn2" onclick="stepGo(${i})">${esc(act)}</button></div>`:'');
   pop.classList.add('on');
 }
@@ -1504,8 +1502,8 @@ function stepGo(i){ stepPopClose(); stepAct(i, document.querySelector('#steps [d
 async function stepAct(i,el){
   const st=ST(), cur=st?STAGES.findIndex(s=>s[0]===st):-1;
   if(!st){ return; }
-  if(i===cur+1&&st==='draft') return;   // 16.12.2026: отправка закупщику — индивидуально, из меню стадии
-  if(i===cur+1&&st==='at_buyer'){ window.open(SUPPLY_URL,'_blank'); return; }
+  if(i===cur+1&&st==='draft') return;   // 18.12.2026: отправка закупщику — из меню стадии «Заявка менеджера»
+  if(st==='at_buyer'&&(i===cur||i===cur+1)){ window.open(SUPPLY_URL,'_blank'); return; }
   if(el) el.classList.add('busy');
   try{ if(i===cur+1) await nextStage(); else if(i<cur) await prevStage(i); }finally{ if(el) el.classList.remove('busy'); }
 }
