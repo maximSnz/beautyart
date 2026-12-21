@@ -248,6 +248,9 @@
  .xres{position:absolute;left:0;right:0;top:100%;z-index:5;background:#fff;border-radius:10px;box-shadow:0 10px 24px rgba(28,13,46,.18);overflow:hidden}
  .xres .xi{padding:7px 12px;cursor:pointer;font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.xres .xi span{color:#94a3b8}.xres .xi:hover{background:#fdf2f7}.xres .xi.mute{cursor:default}
  .boost{margin-top:12px}.bmode{display:flex;gap:6px;align-items:center;margin-bottom:8px}.bmode input{flex:1;min-width:200px}.bmode .btn2{transition:transform .2s,border-color .2s,box-shadow .2s,color .2s}.bmode .btn2:hover{transform:translateY(-2px);box-shadow:0 6px 14px rgba(227,61,120,.2)}table.bt{border-collapse:collapse;width:100%;font-size:.9em;table-layout:fixed}table.bt tr:not(:first-child){height:44px}table.bt tr.pad td{border-bottom-color:transparent}table.bt td:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}table.bt th{font-weight:normal;color:#544273;background:rgba(120,166,199,.1);padding:6px 8px;text-align:center;border-bottom:1px dashed #cbd5e1}table.bt th:first-child,table.bt td:first-child{text-align:left}table.bt td{padding:4px 8px;border-bottom:1px dashed rgba(84,66,115,.12);text-align:center}
+ table.bt td.hintCell{font-size:.78em;line-height:1.45;text-align:left;padding-top:3px;padding-bottom:3px}
+ table.bt td.hintCell .hr{display:flex;gap:6px;justify-content:space-between;align-items:baseline;white-space:nowrap}
+ table.bt td.hintCell .hrl{color:#94a3b8}
  .bsl{display:inline-flex;align-items:center;gap:6px}.bsl input[type=range]{width:220px;accent-color:#E33D78}.bsl button{width:22px;height:24px;padding:0;border-radius:6px;background:#fff;color:#544273;border:1px solid rgba(84,66,115,.3);cursor:pointer}.bsl button:disabled,.bsl input:disabled{opacity:.4;cursor:default}.bsl b{font-weight:normal;min-width:44px;text-align:right;color:#1C0D2E}
  .chips{display:flex;flex-wrap:wrap;gap:8px}
  .chip{border:1.5px solid rgba(227,61,120,.35);background:#fdf2f7;color:#9d174d;border-radius:999px;padding:4px 10px;font-size:.9em}
@@ -765,6 +768,45 @@ function modeTotals(){
   for(const [k] of MODES){ MODE_FORCE=k; build(); let box=0,pal=0; MODEL.forEach(p=>p.rows.forEach(r=>{ const b=r.calc||0; box+=b; if(p.boxes_per_pallet>0) pal+=b/p.boxes_per_pallet; })); out[k]={box,pal}; }
   MODE_FORCE=null; build(); return out;
 }
+// 21.12.2026: подсказка к ползунку спроса (вид «Товары») — хватит ли «трубы» до прихода заявки + запаса (границы — как в расчёте).
+// Труба — то, что в расчёте закрывает спрос: остаток Ozon + в пути + заявки прошлых недель (prev) + заказ этой недели (calc).
+// По кластерам: темп кластера — его доля спроса Ozon; покрытие = труба ÷ темп; цель = срок поставки (покрытие) + запас (сроки кластера).
+function demandHint(p,rate){
+  if(!(rate>0)) return null;
+  const box=Number(p.box_qty)||0, sumAds=S(p.rows,r=>r.ads);
+  if(!(sumAds>0)) return null;
+  let n=0,bad=0,zero=0,worst=null,best=null,list=[];
+  p.rows.forEach(r=>{ const lt=WLT[r.c]; if(!(r.ads>0)||!lt||r.blocked||r.inactive) return;   // «Заказ запрещён» и неактивные кластеры не проверяем (заказа там нет)
+    const rc=rate*r.ads/sumAds, need=cov(lt)+(Number(lt.target_days)||0);
+    const cover=rc>0?((r.av||0)+(r.tr||0)+((r.prev||0)+(r.calc||0))*box)/rc:0, d=need-cover;
+    n++; if(best==null||d>best) best=d;                                  // best — максимальный дефицит (минус — запас)
+    if(d>0){ bad++; if(!worst||d>worst.d) worst={c:r.c,d}; list.push({c:r.c,d}); }
+    if(rc>0&&cover<cov(lt)) zero++;                                      // труба кончается раньше прихода заявки
+  });
+  return n?{rate,n,bad,zero,worst,best,list}:null;
+}
+// план недели заявки, шт/дн (как в «Плане продаж»: план дня ISO-месяца, выходной ×0,7)
+const wkPlanRate=p=>{ let s=0; for(let i=0;i<7;i++) s+=pDay(p.product_id,addD(WEEK,i)); return s/7; };
+const dnD=x=>nf.format(Math.round(x*10)/10);   // дни: целые, мелочь — одной десятой («−0,4 дн»)
+// строка подсказки: «План 470/дн 🟢 запас +4 дн» / «Факт 410/дн 🔴 6/25 кл. · Казань −7 дн» (полный список — при наведении)
+function hintCell(p){
+  return [['План',wkPlanRate(p)],['Факт',(BEST[p.product_id]?.all?.[BEST_W[4]]||0)/7]].map(([lbl,rate])=>{
+    const r=f=>nf.format(Math.round(f*10)/10);
+    if(!(rate>0)) return `<div class="hr"><span class="hrl">${lbl}</span><span class="mute">${lbl==='План'?'план не задан':'продаж не было'}</span></div>`;
+    const h=demandHint(p,rate);
+    if(!h) return `<div class="hr"><span class="hrl">${lbl} ${r(rate)}/дн</span><span class="mute">нет кластеров</span></div>`;
+    const srt=h.list.slice().sort((a,b)=>b.d-a.d);
+    const tip=`${lbl} ${r(rate)} шт/дн · кластеров ${h.n}`
+      +(h.bad?`\n🔴 дефицит в ${h.bad} из ${h.n}: ${srt.slice(0,8).map(x=>`${x.c} −${dnD(x.d)} дн`).join(', ')}${srt.length>8?` и ещё ${srt.length-8}`:''}`
+             :`\n🟢 во всех кластерах хватает до прихода + запас`)
+      +(h.zero?`\n⚠ в ${h.zero} кластерах труба кончается раньше прихода заявки`:'')
+      +`\nтруба = остаток Ozon + в пути + заявки прошлых недель + заказ этой недели`;
+    const t=esc(tip);
+    const chip=h.bad?`<span class="bad" title="${t}">🔴 ${h.bad}/${h.n} кл.${h.worst?` · ${esc(h.worst.c)} −${dnD(h.worst.d)} дн`:''}</span>`
+                    :`<span class="ok" title="${t}">🟢 ${-h.best>=1?`запас +${dnD(-h.best)} дн`:'впритык'}</span>`;
+    return `<div class="hr"><span class="hrl">${lbl} ${r(rate)}/дн</span>${chip}</div>`;
+  }).join('');
+}
 function renderLT(){
   const st=ST(), live=!st||st==='draft', ed=live;   // 17.12.2026: сроки правятся и до создания заявки (в памяти, запись — при «Создать заявку»)
   // подзаголовок — только когда менять нельзя (17.11.2026: пояснения «неделя … · можно менять» не читают)
@@ -787,16 +829,17 @@ function renderLT(){
     if(BT_MODE==='grp') items=Object.keys(byG).sort((a,b)=>a.localeCompare(b,'ru')).map(g=>({key:g,name:esc(g),title:'',v:Number(bo[SMGR+'|'+g])||0,box:S(byG[g],calcOf)}));
     else{ const q=BT_Q.trim().toLowerCase();
       items=MODEL.filter(p=>mgrOf(p)===SMGR).filter(p=>!q||(p.offer_id||'').toLowerCase().includes(q)||(p.name||'').toLowerCase().includes(q)).sort((a,b)=>String(a.offer_id||'').localeCompare(String(b.offer_id||''))||(a.product_id-b.product_id))
-        .map(p=>{ const own=bo[SMGR+'|p:'+p.product_id], gv=bo[SMGR+'|'+p.grp]; return {key:'p:'+p.product_id,name:esc(p.offer_id)+(own==null&&gv?` <span class="mute">· группа ${gv>0?'+':''}${gv}%</span>`:''),title:esc(p.name),v:Number(own)||0,box:calcOf(p)}; }); }
+        .map(p=>{ const own=bo[SMGR+'|p:'+p.product_id], gv=bo[SMGR+'|'+p.grp]; return {key:'p:'+p.product_id,name:esc(p.offer_id)+(own==null&&gv?` <span class="mute">· группа ${gv>0?'+':''}${gv}%</span>`:''),title:esc(p.name),v:Number(own)||0,box:calcOf(p),hint:hintCell(p)}; }); }
     const pages=Math.max(1,Math.ceil(items.length/LT_PER)); BT_PAGE=Math.min(Math.max(0,BT_PAGE),pages-1);
     const pg=items.slice(BT_PAGE*LT_PER,BT_PAGE*LT_PER+LT_PER);
+    const HP=BT_MODE==='prod';   // 21.12.2026: подсказка по спросу — только в виде «Товары» (решение владельца)
     h+=`<div class="boost">${HAS_BOOST?'':'<div class="hint bad">Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql — до него ползунки не сохраняются</div>'}`
       +`<div class="bmode"><button class="btn2 ${BT_MODE==='grp'?'on':''}" onclick="btMode('grp')">Группы</button><button class="btn2 ${BT_MODE==='prod'?'on':''}" onclick="btMode('prod')">Товары</button><input id="btq" placeholder="Поиск по артикулу / названию" value="${esc(BT_Q)}" oninput="btSearch(this.value)"></div>`
-      +`<table class="bt"><colgroup><col style="width:40%"><col style="width:45%"><col style="width:15%"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th><th>Корректировка спроса, %</th><th>Коробов</th></tr>`
+      +`<table class="bt"><colgroup><col style="width:${HP?'28%':'40%'}">${HP?'<col style="width:21%">':''}<col style="width:${HP?'36%':'45%'}"><col style="width:15%"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th>${HP?'<th>Спрос: план / факт — хватит ли до прихода + запас</th>':''}<th>Корректировка спроса, %</th><th>Коробов</th></tr>`
       +pg.map(it=>{ const k=it.key.replace(/'/g,'&#39;').replace(/"/g,'&quot;');
-        return `<tr><td title="${it.title}">${it.name}</td><td><span class="bsl"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v-5})">−</button><input type="range" min="-100" max="100" step="5" value="${it.v}" ${bEd?'':'disabled'} oninput="this.parentNode.querySelector('b').textContent=(this.value>0?'+':'')+this.value+'%'" onchange="setBoost('${k}',this.value)"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v+5})">+</button><b>${it.v>0?'+':''}${it.v}%</b></span></td><td>${nf.format(it.box)}</td></tr>`; }).join('')
-      +(items.length>LT_PER?Array.from({length:LT_PER-pg.length},()=>'<tr class="pad"><td colspan="3"></td></tr>').join(''):'')
-      +(items.length?'':'<tr><td colspan="3" class="mute">Ничего не найдено</td></tr>')
+        return `<tr><td title="${it.title}">${it.name}</td>${HP?`<td class="hintCell">${it.hint||''}</td>`:''}<td><span class="bsl"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v-5})">−</button><input type="range" min="-100" max="100" step="5" value="${it.v}" ${bEd?'':'disabled'} oninput="this.parentNode.querySelector('b').textContent=(this.value>0?'+':'')+this.value+'%'" onchange="setBoost('${k}',this.value)"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v+5})">+</button><b>${it.v>0?'+':''}${it.v}%</b></span></td><td>${nf.format(it.box)}</td></tr>`; }).join('')
+      +(items.length>LT_PER?Array.from({length:LT_PER-pg.length},()=>`<tr class="pad"><td colspan="${HP?4:3}"></td></tr>`).join(''):'')
+      +(items.length?'':`<tr><td colspan="${HP?4:3}" class="mute">Ничего не найдено</td></tr>`)
       +`</table>${items.length>LT_PER?pagerHtml(BT_PAGE,pages,items.length,'btPage'):''}</div>`;
   }
   h+=`</div>`;
