@@ -150,9 +150,15 @@
  /* 21.12.2026: как на Ozon — подвал окна настроек с «Сохранить», подсказка к спросу и окно «Рука на пульсе» */
  .sfoot{padding:12px 22px 18px;border-top:1px solid rgba(84,66,115,.12);display:flex;justify-content:flex-end}
  #lt{overscroll-behavior:contain}
- table.bt td.hintCell{font-size:.78em;line-height:1.45;text-align:left;padding-top:3px;padding-bottom:3px}
- table.bt td.hintCell .hr{display:flex;gap:6px;justify-content:space-between;align-items:baseline;white-space:nowrap}
- table.bt td.hintCell .hrl{color:#94a3b8}
+ table.bt td.tempoCell,table.bt td.hintCell{font-size:.82em;line-height:1.5;text-align:left;padding:6px 8px}
+ table.bt td.tempoCell .hr{display:flex;align-items:center;gap:7px;white-space:nowrap;margin:2px 0}
+ table.bt td.tempoCell .hrl{width:38px;color:#94a3b8;font-variant-numeric:tabular-nums}
+ table.bt td.tempoCell .hrate{width:58px;padding:1px 4px;border:1px solid rgba(84,66,115,.25);border-radius:6px;text-align:right;font:inherit;font-size:1.05em;color:#1C0D2E;background:#fff}
+ table.bt td.tempoCell .hrate.locked{background:#f4f5f8;color:#544273;cursor:default}
+ table.bt td.hintCell .hr{display:flex;justify-content:center;align-items:center;margin:2px 0}
+ table.bt td.planCell{font-variant-numeric:tabular-nums}
+ table.bt td.planCell .hsup{cursor:help}
+ table.bt th .hleg{display:block;font-size:.8em;color:#94a3b8;font-weight:normal;margin-top:3px;white-space:nowrap}
  table.bt td.hintCell .hchip{display:inline-flex;align-items:center;gap:6px;padding:2px 5px;border-radius:6px;cursor:help;transition:transform .18s,filter .18s}
  table.bt td.hintCell .hchip:hover,table.bt td.hintCell .hchip.hl{transform:translateY(-1px);filter:brightness(1.06)}
  table.bt td.hintCell .hchip .tl{display:inline-flex;gap:3px}
@@ -299,13 +305,13 @@
  /* ячейки заявки (17.11.2026): подсветка при наведении и карточка-подсказка */
  #t1 td.n{transition:background-color .18s,color .18s}
  #t1 td.n.hl{background-color:rgba(227,61,120,.06);color:#E33D78}
- .ptip{position:fixed;z-index:9999;min-width:220px;max-width:360px;background:rgba(28,13,46,.95);color:#fff;border-radius:12px;padding:10px 14px;font-size:13px;line-height:1.4;box-shadow:0 12px 32px rgba(28,13,46,.35);pointer-events:none;opacity:0;transform:translateY(6px);transition:opacity .16s,transform .16s;backdrop-filter:blur(6px)}
+ .ptip{position:fixed;z-index:9999;min-width:220px;max-width:360px;background:rgba(28,13,46,.95);color:#fff;border-radius:12px;padding:8px 12px;font-size:12px;line-height:1.32;box-shadow:0 12px 32px rgba(28,13,46,.35);pointer-events:none;opacity:0;transform:translateY(6px);transition:opacity .16s,transform .16s;backdrop-filter:blur(6px)}
  .ptip.on{opacity:1;transform:none}
  .ptip .h{font-size:1.05em;margin-bottom:6px;color:#fde047}
- .ptip table{border-collapse:collapse;width:100%}.ptip td{padding:2px 0;border:0;background:none;color:#e2e8f0}.ptip td.v{text-align:right;padding-left:16px;white-space:nowrap;color:#fff}
+ .ptip table{border-collapse:collapse;width:100%}.ptip td{padding:1px 0;border:0;background:none;color:#e2e8f0}.ptip td.v{text-align:right;padding-left:14px;white-space:nowrap;color:#fff}
  .ptip .g{color:#4ade80!important}.ptip .r{color:#f87171!important}.ptip .y{color:#fde047!important}.ptip .m{color:#94a3b8;margin-top:6px;font-size:.9em}
  .ptip tr.rg td{color:#4ade80!important}.ptip tr.gap td{height:10px;padding:0}
- .ptip tr.big td{padding-top:5px;border-top:1px solid rgba(255,255,255,.18);font-size:1.08em}
+ .ptip tr.big td{padding-top:4px;border-top:1px solid rgba(255,255,255,.18);font-size:1.02em}
  @media (prefers-reduced-motion:reduce){#t1 td.n,.ptip{transition:none}}
  #tn tr.mgroup td{background:rgba(125,54,115,.1)}
  .card.dl{cursor:pointer} .card.dl:hover{border-color:#E33D78}
@@ -482,7 +488,7 @@ let PROD=[],NOBOX=[],LIVE={},SNAP=null,BASE_LT=null,SCS=[],OKSC={},WEEKS={},ORD=
 let WEEK=addD(keyOfMonday(new Date()),7),OPEN1=new Set(),K1=[];
 // 21.12.2026: дальше следующей недели не заглядываем — черновики создаются только на текущую и следующую недели (как на Ozon)
 const MAXW=addD(keyOfMonday(new Date()),7);
-let WLT=null,LT_SRC='',LINES=new Map(),PREV=new Map(),SUP={},DIST={},MODEL=[],DEBT={};
+let WLT=null,LT_SRC='',LINES=new Map(),PREV=new Map(),PREVW=new Map(),SUP={},DIST={},MODEL=[],DEBT={};
 // методики спроса, повышение, исключения (18.11.2026, как у Ozon; 14.12.2026 — «лучшая неделя за 5 недель» убрана как избыточная):
 // purchase_weeks → wb_purchase_weeks.demand_mode / demand_boost, wb_purchase_excluded
 const MODES=[['auto','Автовыбор: смесь трёх недель'],['ads28','Продажи за 28 дней'],['last1','Последняя закрытая неделя']];
@@ -585,6 +591,9 @@ async function loadWeek(){
   const pdist={}; pd.forEach(d=>{ const k=d.week+'|'+d.chrt_id; pdist[k]=(pdist[k]||0)+(d.boxes||0); });
   PREV=new Map(); pv.forEach(l=>{ const k=l.week+'|'+l.chrt_id; PREV.set(l.chrt_id,(PREV.get(l.chrt_id)||0)+(k in pdist?pdist[k]:(l.requested_boxes||0))); });
   Object.entries(pdist).forEach(([k,v])=>{ const [wk,id]=k.split('|'); if(!pv.some(l=>l.week===wk&&String(l.chrt_id)===id)) PREV.set(Number(id),(PREV.get(Number(id))||0)+v); });
+  // 21.12.2026 (перенос с Ozon): те же прошлые заявки, но ПО НЕДЕЛЯМ — для «поставки недели» (поставка недели W = заявка W−7)
+  PREVW=new Map(); pv.forEach(l=>{ const k=l.week+'|'+l.chrt_id; PREVW.set(k,(k in pdist?pdist[k]:(l.requested_boxes||0))||0); });
+  Object.entries(pdist).forEach(([k,v])=>{ if(!PREVW.has(k)) PREVW.set(k,v); });
   SUP={}; sp.forEach(s=>SUP[s.chrt_id]=s);
   DEBT={}; fx.forEach(s=>{ DEBT[s.chrt_id]=(DEBT[s.chrt_id]||0)+(s.agreed_boxes||0)-s.fact_boxes; });
   DIST={}; ds.forEach(d=>{ (DIST[d.chrt_id]=DIST[d.chrt_id]||{})[d.sc]=d.boxes; });
@@ -731,6 +740,7 @@ function tipBind(boxId,sel,getO,hl){
     const o=getO(td); if(!o) return;
     tp.innerHTML=ptipHtml(o);
     const r=td.getBoundingClientRect(), w=tp.offsetWidth, h=tp.offsetHeight; let x=r.left+r.width/2-w/2, y=r.top-h-10; if(y<8) y=r.bottom+10;
+    if(y+h>innerHeight-8) y=Math.max(8,Math.min(r.top-h-10, innerHeight-h-8));   // 21.12.2026: не вылезаем за нижний край экрана (длинные подсказки)
     tp.style.left=Math.max(8,Math.min(innerWidth-w-8,x))+'px'; tp.style.top=y+'px'; requestAnimationFrame(()=>tp.classList.add('on'));
   });
   box.addEventListener('mouseleave',off); window.addEventListener('scroll',off,true);
@@ -962,17 +972,17 @@ function renderLT(){
     if(BT_MODE==='grp') items=Object.keys(byG).sort((a,b)=>S(byG[b],p=>p.calc)-S(byG[a],p=>p.calc)||a.localeCompare(b,'ru')).map(g=>({key:g,name:esc(g),note:'',chrt:null,title:'',v:Number(bo[g])||0,box:S(byG[g],p=>p.calc)}));
     else{ const q=BT_Q.trim().toLowerCase();
       items=MODEL.filter(p=>!q||[p.vendor_code,p.title,p.tech_size,String(p.nm_id)].some(x=>String(x||'').toLowerCase().includes(q))).sort((a,b)=>(b.calc||0)-(a.calc||0)||art(a).localeCompare(art(b)))
-        .map(p=>{ const own=bo['p:'+p.chrt_id]; return {key:'p:'+p.chrt_id,name:esc(art(p)),note:(own==null&&bo[p.grp]?` <span class="mute">· группа +${bo[p.grp]}%</span>`:''),chrt:p.chrt_id,title:esc(p.title),v:Number(own)||0,box:p.calc||0,hint:hintCell(p)}; }); }
+        .map(p=>{ const own=bo['p:'+p.chrt_id]; return {key:'p:'+p.chrt_id,name:esc(art(p)),note:(own==null&&bo[p.grp]?` <span class="mute">· группа +${bo[p.grp]}%</span>`:''),chrt:p.chrt_id,title:esc(p.title),v:Number(own)||0,box:p.calc||0,qty:(p.calc||0)*(Number(p.box_qty)>0?Number(p.box_qty):0),hint:hintParts(p)}; }); }
     const pages=Math.max(1,Math.ceil(items.length/LT_PER)); BT_PAGE=Math.min(Math.max(0,BT_PAGE),pages-1);
     const pg=items.slice(BT_PAGE*LT_PER,BT_PAGE*LT_PER+LT_PER);
     const HP=BT_MODE==='prod';   // 21.12.2026: подсказка по спросу — только в виде «Товары» (как на Ozon)
     h+=`<div class="boost">${HAS_BOOST?'':'<div class="hint bad">Нужен SQL 2026-11-18_wb_purchase_settings.sql — до него ползунки не сохраняются</div>'}`
       +`<div class="bmode"><button class="btn2 ${BT_MODE==='grp'?'on':''}" onclick="btMode('grp')">Группы</button><button class="btn2 ${BT_MODE==='prod'?'on':''}" onclick="btMode('prod')">Товары</button><input id="btq" placeholder="Поиск по артикулу / названию" value="${esc(BT_Q)}" oninput="btSearch(this.value)"></div>`
-      +`<table class="bt"><colgroup><col style="width:${HP?'28%':'40%'}">${HP?'<col style="width:21%">':''}<col style="width:${HP?'36%':'45%'}"><col style="width:15%"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Размер'}</th>${HP?'<th>Спрос: план / факт — хватит ли до прихода + запас</th>':''}<th>Повышение спроса</th><th>Коробов</th></tr>`
+      +`<table class="bt"><colgroup><col style="width:${HP?'16%':'40%'}">${HP?'<col style="width:14%"><col style="width:8%"><col style="width:13%">':''}<col style="width:${HP?'36%':'45%'}"><col style="width:${HP?'13%':'15%'}"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Размер'}</th>${HP?'<th title="Темп по неделям, шт/дн: первые две недели — авто-темп ((остаток WB + в пути + поставка недели) ÷ 14 дн, править нельзя), третья — план дня (правится)">Темп, шт/дн<span class="hleg">авто · авто · правка</span></th>':''}${HP?'<th title="Хватит ли запаса до поставки — по WB в целом (остатков по СЦ нет): 🔴 меньше недели, 🟡 меньше нормы (14 дн), 🟢 в норме">Хватит</th>':''}${HP?'<th title="План дня недели / факт последней закрытой недели, шт/дн">План / факт<span class="hleg">шт/дн</span></th>':''}<th>Повышение спроса</th><th>Коробов <span class="mute">/ шт</span></th></tr>`
       +pg.map(it=>{ const k=it.key.replace(/'/g,'&#39;').replace(/"/g,'&quot;');
-        return `<tr><td title="${it.title}">${it.chrt!=null?`<span class="rnp-link" title="Рука на пульсе WB — открыть" onclick="openRnp(event,${it.chrt})">${it.name}</span>`:it.name}${it.note||''}</td>${HP?`<td class="hintCell">${it.hint||''}</td>`:''}<td><span class="bsl"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v-5})">−</button><input type="range" min="-100" max="100" step="5" value="${it.v}" ${bEd?'':'disabled'} oninput="this.parentNode.querySelector('b').textContent=(this.value>0?'+':'')+this.value+'%'" onchange="setBoost('${k}',this.value)"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v+5})">+</button><b>${it.v>0?'+':''}${it.v}%</b></span></td><td>${nf.format(it.box)}</td></tr>`; }).join('')
-      +(items.length>LT_PER?Array.from({length:LT_PER-pg.length},()=>`<tr class="pad"><td colspan="${HP?4:3}"></td></tr>`).join(''):'')
-      +(items.length?'':`<tr><td colspan="${HP?4:3}" class="mute">Ничего не найдено</td></tr>`)
+        return `<tr><td title="${it.title}">${it.chrt!=null?`<span class="rnp-link" title="Рука на пульсе WB — открыть" onclick="openRnp(event,${it.chrt})">${it.name}</span>`:it.name}${it.note||''}</td>${HP?`<td class="tempoCell">${it.hint.tempo||''}</td><td class="hintCell">${it.hint.light||''}</td><td class="planCell">${it.hint.plan||''}</td>`:''}<td><span class="bsl"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v-5})">−</button><input type="range" min="-100" max="100" step="5" value="${it.v}" ${bEd?'':'disabled'} oninput="this.parentNode.querySelector('b').textContent=(this.value>0?'+':'')+this.value+'%'" onchange="setBoost('${k}',this.value)"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v+5})">+</button><b>${it.v>0?'+':''}${it.v}%</b></span></td><td>${nf.format(it.box)}${it.qty>0?` <span class="mute">/ ${nf.format(it.qty)}</span>`:''}</td></tr>`; }).join('')
+      +(items.length>LT_PER?Array.from({length:LT_PER-pg.length},()=>`<tr class="pad"><td colspan="${HP?6:3}"></td></tr>`).join(''):'')
+      +(items.length?'':`<tr><td colspan="${HP?6:3}" class="mute">Ничего не найдено</td></tr>`)
       +`</table>${items.length>LT_PER?pagerHtml(BT_PAGE,pages,items.length,'btPage'):''}</div>`;
   }
   h+=`</div>`;
@@ -1024,18 +1034,77 @@ function hintTip(lbl,rate,h){
   rows.push(h.toNeed<0?['До нормы не хватает',dnM(-h.toNeed)+' дн','y']:['Запас сверх нормы','+'+dnD(h.toNeed)+' дн','g']);
   return {h:`Спрос: ${lbl} ${rate} шт/дн`,rows};
 }
-// строка подсказки: «План N/дн» + светофор (🔴 обнуление до прихода / 🟡 меньше нормы / 🟢 в норме); числа — в подсказке при наведении
-function hintCell(p){
-  return [['План',wkPlanRate(p)],['Факт',(BEST[p.chrt_id]?.all?.[BEST_W[4]]||0)/7]].map(([lbl,rate])=>{
+// ===== три раздельные колонки (21.12.2026, перенос с Ozon, вариант «WB в целом»): темп по неделям · светофор «хватит» · план / факт =====
+// первые две недели — авто-темп ТОЛЬКО из остатков и поставки ((остаток WB + в пути + поставка недели) ÷ 14 дн, цепочкой),
+// третья — план дня (правится); поставка недели W = заявка недели W−7 (согласованное/распределённое). Пока только показ: расчёт заказа не меняется.
+let RATES={};
+const ratesLoad=()=>{ try{ RATES=JSON.parse(localStorage.getItem('ba_rates_wb')||'{}')||{}; }catch(e){ RATES={}; } };
+const rateKey=(id,w)=>id+'|'+w;
+const rateOfW=(p,w,def)=>{ const v=RATES[rateKey(p.chrt_id,w)]; return v==null?def:Number(v); };
+function setRate(el){
+  const id=el&&el.dataset?el.dataset.id:null, w=el&&el.dataset?el.dataset.w:null; if(id==null||!w) return;
+  const raw=String(el.value).trim().replace(',','.');
+  if(raw==='') delete RATES[rateKey(id,w)]; else { const n=Number(raw); if(Number.isFinite(n)&&n>=0) RATES[rateKey(id,w)]=n; }
+  try{ localStorage.setItem('ba_rates_wb',JSON.stringify(RATES)); }catch(e){}
+  renderLT();
+}
+const supWeekForW=w=>addD(w,-7);                       // поставка недели W — заявка недели W−7
+const CELLS_W=()=>[0,7,14].map(k=>addD(keyOfMonday(new Date()),k));   // ячейки: текущая календарная неделя и две следующие
+// поставка недели (коробов) по размеру: наша заявка — расчёт, прошлые недели — из PREVW (согласованное/распределённое)
+const supBoxes=(p,w)=>{ const sw=supWeekForW(w); return sw===WEEK?(p.calc||0):(PREVW.get(sw+'|'+p.chrt_id)||0); };
+const weekBoxes=(p,w)=>supBoxes(p,w);
+const WK_DAYS=7, WK_TGT=14, LOCK_W=2;   // 🔴 меньше 7 дн, норма 14 дн; первые две недели — авто
+// авто-темп первых двух недель: только остатки и поставка, по цепочке (продажи первой недели вычитаются перед второй)
+function autoRates(p){
+  const box=Number(p.box_qty)||0, cells=CELLS_W();
+  let stock=(p.stock||0)+(p.transit||0);
+  return cells.map((W,i)=>{ if(i>=LOCK_W) return null; stock+=supBoxes(p,W)*box;
+    const R=Math.max(0, stock/WK_TGT); stock-=R*7; return R; });
+}
+// хватит ли запаса на неделе W — «WB в целом»: остаток + поставки недель ≤ W − продажи прошлых недель
+function weekState(p,W,R){
+  if(!(R>0)) return null;
+  const box=Number(p.box_qty)||0, cells=CELLS_W(), i=cells.indexOf(W), A=autoRates(p);
+  let stock=(p.stock||0)+(p.transit||0);
+  cells.forEach((w,j)=>{ if(j>=i) return;
+    stock+=supBoxes(p,w)*box;                                          // поставка недели w пришла
+    const pr=(j<LOCK_W&&A[j]!=null)?A[j]:rateOfW(p,w,0);               // продажи до W: у первых двух недель — авто-темп, дальше — ручной
+    stock-=pr*7; });
+  stock+=supBoxes(p,W)*box;                                             // поставка этой недели
+  const cover=stock/R, tgt=Number(WLT&&WLT.target_days)||0, o={c:'WB в целом',cover,tgt};
+  const zero=[],less=[],ok=[];
+  if(cover<WK_DAYS) zero.push({...o,miss:WK_DAYS-cover}); else if(cover<tgt) less.push({...o,miss:tgt-cover}); else ok.push({...o,over:cover-tgt});
+  return {n:1,zero,less,ok};
+}
+// план дня недели (для справки и старта третьей недели), шт/дн
+const wkPlanRateW=(p,w)=>{ let s=0; for(let i=0;i<7;i++) s+=pDay(p.chrt_id,addD(w,i)); return s/7; };
+function hintParts(p){
+  ratesLoad();
+  const box=Number(p.box_qty)||0, factW=((BEST[p.chrt_id]?.all?.[BEST_W[4]])||0)/7;
+  const A=autoRates(p), cells=CELLS_W(), tempo=[], light=[], plan=[];
+  cells.forEach((w,i)=>{
+    const start=wkPlanRateW(p,w)||factW;   // третья неделя: старт — плановый темп её дня
+    const locked=i<LOCK_W, R=locked?Math.round((A[i]||0)*10)/10:rateOfW(p,w,start);
+    const h=weekState(p,w,R), sw=supWeekForW(w), sb=weekBoxes(p,w);
+    const lit=!h?'g':(h.zero.length?'r':'')+(h.less.length?'y':'')+(!h.zero.length&&!h.less.length?'g':'');
     const r=f=>nf.format(Math.round(f*10)/10);
-    if(!(rate>0)) return `<div class="hr"><span class="hrl">${lbl}</span><span class="mute">${lbl==='План'?'план не задан':'продаж не было'}</span></div>`;
-    const h=demandHint(p,rate);
-    if(!h) return `<div class="hr"><span class="hrl">${lbl} ${r(rate)}/дн</span><span class="mute">нет сроков</span></div>`;
-    const lit=h.surplus<0?'r':h.toNeed<0?'y':'g';
-    const ti=HINT_TIPS.push(hintTip(lbl,r(rate),h))-1;
-    const dots=['g','y','r'].map(k=>`<i class="${k}${lit===k?' on':''}"></i>`).join('');
-    return `<div class="hr"><span class="hrl">${lbl} ${r(rate)}/дн</span><span class="hchip" data-ti="${ti}"><span class="tl">${dots}</span></span></div>`;
-  }).join('');
+    const supLbl= sw===WEEK?'Поставка (наш расчёт)':(sw>WEEK?'Поставка (заявка не создана)':'Поставка (согласовано)');
+    const rows=[[supLbl, sb?`${nf.format(sb)} кор. = ${nf.format(sb*box)} шт`:'нет'],null];
+    if(h){
+      if(h.zero.length) rows.push([`🔴 хватит меньше недели (${WK_DAYS} дн)`, '−'+r(h.zero[0].miss)+' дн','r',true]);
+      else if(h.less.length) rows.push([`🟡 меньше нормы (запас ${r(h.less[0].tgt)} дн)`, r(h.less[0].cover)+' дн','y',true]);
+      else if(h.ok.length) rows.push([`🟢 хватает (≥ ${r(h.ok[0].tgt)} дн)`, r(h.ok[0].cover)+' дн','g',true]);
+    }
+    const ti=HINT_TIPS.push({h:`Неделя ${ddmm(w)} · темп ${r(R)} шт/дн ${locked?'(авто)':'(ручной)'}`, rows, m:`Поставка недели: ${sw===WEEK?'наша заявка недели '+ddmm(sw):(sw>WEEK?'заявка недели '+ddmm(sw)+' ещё не создана':'согласовано по заявке недели '+ddmm(sw))} — ${sb?nf.format(sb)+' кор':'нет'}. План дня ${r(wkPlanRateW(p,w))}, факт последней закрытой недели ${r(factW)}. Запас — по WB в целом: остатков по СЦ нет. Пока только показ: расчёт заказа не меняется`})-1;
+    const dotS=['g','y','r'].map(k=>`<i class="${k}${lit.includes(k)?' on':''}"></i>`).join('');
+    tempo.push(`<div class="hr"><span class="hrl">${ddmm(w)}</span>`
+      +(locked
+        ? `<input class="hrate locked" type="number" value="${R}" readonly title="Авто-темп: (остаток WB + в пути + поставка этой недели) ÷ 14 дн — править нельзя, пока данные не сохраняются">`
+        : `<input class="hrate" type="number" min="0" step="1" value="${Math.round(R*10)/10}" data-id="${p.chrt_id}" data-w="${w}" title="Темп этой недели, шт/дн (по умолчанию — план дня)" onchange="setRate(this)" onkeydown="if(event.key==='Enter')this.blur()">`)+`</div>`);
+    light.push(`<div class="hr"><span class="hchip" data-ti="${ti}"><span class="tl">${dotS}</span></span></div>`);
+    if(!i) plan.push(`<div class="hr"><span class="hsup" data-ti="${ti}" title="${esc('План дня недели / факт последней закрытой недели, шт/дн')}">${r(wkPlanRateW(p,w))} / ${r(factW)}</span></div>`);
+  });
+  return {tempo:tempo.join(''), light:light.join(''), plan:plan.join('')};
 }
 // «Рука на пульсе» WB по щелчку на размер (21.12.2026, как на Ozon): окно создаётся при открытии и удаляется при закрытии
 const WB_PULSE_V='20261116u';   // метка кэша, как PR_WB_V в beautyart-home/index.html — менять вместе
