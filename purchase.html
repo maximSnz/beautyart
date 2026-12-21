@@ -870,8 +870,10 @@ function setRate(el){
   try{ localStorage.setItem('ba_rates_'+ENTITY,JSON.stringify(RATES)); }catch(e){}
   renderLT();
 }
-// заявка недели (в коробках): текущая неделя — расчёт, прошлые недели месяца — сохранённые заявки
-const weekBoxes=(p,w)=>{ if(w===WEEK) return calcOf(p); const o=MONTH_W[p.product_id]; return (o&&o[w])||0; };
+// поставка недели W в коробках (всего по товару) — ровно та же база, что в светофоре и авто-темпе:
+// поставка недели W = заявка недели W−7; наша (текущая) неделя — расчёт, прошлые — СОГЛАСОВАННОЕ/распределённое (PREV).
+// 21.12.2026: раньше здесь бралось заявленное (MONTH_W) — цифра в подсказке расходилась с расчётом
+const weekBoxes=(p,w)=>S(p.rows,r=>supBoxes(p,r,w));
 const supWeekForW=w=>addD(w,-7);                       // поставка недели W — заявка недели W−7 (решение владельца)
 const CELLS_W=()=>[0,7,14].map(k=>addD(keyOfMonday(new Date()),k));   // ячейки: текущая календарная неделя и две следующие
 // поставка недели (коробов) по кластеру: наша заявка — расчёт, прошлые недели — из PREV (недели prev_weeks)
@@ -920,17 +922,19 @@ function hintCell(p){
   const A=autoRates(p);
   return CELLS_W().map((w,i)=>{
     const locked=i<2, R=locked?Math.round((A[i]||0)*10)/10:rateOf(p,w,def);
-    const h=weekState(p,w,R), sw=supWeekForW(w), sb=weekBoxes(p,sw);
+    const h=weekState(p,w,R), sw=supWeekForW(w), sb=weekBoxes(p,w);
     const lit=!h?'g':(h.zero.length?'r':'')+(h.less.length?'y':'')+(!h.zero.length&&!h.less.length?'g':'');
     const r=f=>nf.format(Math.round(f*10)/10);
     // подсказка — списки кластеров (как в прежнем виде), плюс поставка этой недели
-    const rows=[['Поставка', sb?`${nf.format(sb)} кор. = ${nf.format(sb*box)} шт`:'нет'],null];
+    // подпись поставки: согласованное (закупщик), наш расчёт (текущая неделя) или заявки ещё нет
+    const supLbl= sw===WEEK?'Поставка (наш расчёт)':(sw>WEEK?'Поставка (заявка не создана)':'Поставка (согласовано)');
+    const rows=[[supLbl, sb?`${nf.format(sb)} кор. = ${nf.format(sb*box)} шт`:'нет'],null];
     if(h){
       if(h.zero.length) rows.push([`🔴 хватит меньше недели (${WK_DAYS} дн) — ${h.zero.length} кл.`,'',null,true], ...h.zero.map(o=>['  '+o.c, `−${r(o.miss)} дн`,'r']));
       if(h.less.length) rows.push([`🟡 меньше нормы (запас ${r(h.less[0].tgt)} дн) — ${h.less.length} кл.`,'',null,true], ...h.less.map(o=>['  '+o.c, r(o.cover)+' дн','y']));
       if(h.ok.length) rows.push([`🟢 хватает (≥ ${r(h.ok[0].tgt)} дн) — ${h.ok.length} кл.`,'',null,true], ...h.ok.map(o=>['  '+o.c, r(o.cover)+' дн','g']));
     }
-    const ti=HINT_TIPS.push({h:`Неделя ${ddmm(w)} · ручной темп ${r(R)} шт/дн`, rows, m:`Поставка недели: заявка ${ddmm(sw)} — ${sb?nf.format(sb)+' кор.':'нет'}. План ${r(wkPlanRateW(p,w))}, факт последней закрытой недели ${r(factW)}. Пока только показ: расчёт заказа не меняется`})-1;
+    const ti=HINT_TIPS.push({h:`Неделя ${ddmm(w)} · ручной темп ${r(R)} шт/дн`, rows, m:`Поставка недели: ${sw===WEEK?'наша заявка недели '+ddmm(sw):(sw>WEEK?'заявка недели '+ddmm(sw)+' ещё не создана':'согласовано по заявке недели '+ddmm(sw))} — ${sb?nf.format(sb)+' кор':'нет'}. План ${r(wkPlanRateW(p,w))}, факт последней закрытой недели ${r(factW)}. Пока только показ: расчёт заказа не меняется`})-1;
     const dotS=['g','y','r'].map(k=>`<i class="${k}${lit.includes(k)?' on':''}"></i>`).join('');
     const first=w===CELLS_W()[0];   // 21.12.2026: справку «план / факт» пишем один раз на позицию (в первой строке недель)
     return `<div class="hr"><span class="hrl">${ddmm(w)}</span>`
