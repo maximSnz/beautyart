@@ -254,12 +254,13 @@
  .xres .xi{padding:7px 12px;cursor:pointer;font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.xres .xi span{color:#94a3b8}.xres .xi:hover{background:#fdf2f7}.xres .xi.mute{cursor:default}
  .boost{margin-top:12px}.bmode{display:flex;gap:6px;align-items:center;margin-bottom:8px}.bmode input{flex:1;min-width:200px}.bmode .btn2{transition:transform .2s,border-color .2s,box-shadow .2s,color .2s}.bmode .btn2:hover{transform:translateY(-2px);box-shadow:0 6px 14px rgba(227,61,120,.2)}table.bt{border-collapse:collapse;width:100%;font-size:.9em;table-layout:fixed}table.bt tr:not(:first-child){height:44px}table.bt tr.pad td{border-bottom-color:transparent}table.bt td:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}table.bt th{font-weight:normal;color:#544273;background:rgba(120,166,199,.1);padding:6px 8px;text-align:center;border-bottom:1px dashed #cbd5e1}table.bt th:first-child,table.bt td:first-child{text-align:left}table.bt td{padding:4px 8px;border-bottom:1px dashed rgba(84,66,115,.12);text-align:center}
  table.bt td.hintCell{font-size:.78em;line-height:1.45;text-align:left;padding-top:3px;padding-bottom:3px}
- table.bt td.hintCell{font-size:.78em;line-height:1.45;text-align:left;padding:6px 8px}
+ table.bt td.hintCell{font-size:.82em;line-height:1.5;text-align:left;padding:6px 8px}
  table.bt td.hintCell .hr{display:grid;grid-template-columns:42px 56px 34px 1fr;align-items:center;gap:7px;white-space:nowrap;margin:2px 0}
  table.bt td.hintCell .hrl{color:#94a3b8;font-variant-numeric:tabular-nums}
  table.bt td.hintCell .hrate{width:56px;padding:1px 4px;border:1px solid rgba(84,66,115,.25);border-radius:6px;text-align:right;font:inherit;font-size:1.05em;color:#1C0D2E;background:#fff}
  table.bt td.hintCell .hrate.locked{background:#f4f5f8;color:#544273;cursor:default}
- table.bt td.hintCell .hsup{overflow:hidden;text-overflow:ellipsis;cursor:help;color:#94a3b8;text-align:right;font-variant-numeric:tabular-nums}
+ table.bt td.hintCell .hsup{overflow:hidden;text-overflow:ellipsis;cursor:help;color:#544273;text-align:right;font-variant-numeric:tabular-nums}
+ table.bt th .hleg{display:block;font-size:.78em;color:#94a3b8;font-weight:normal;margin-top:3px;white-space:nowrap}
  table.bt td.hintCell .hchip{gap:3px;justify-content:flex-start}
  table.bt td.hintCell .hchip{display:inline-flex;align-items:center;gap:6px;padding:2px 5px;border-radius:6px;cursor:help;transition:transform .18s,filter .18s,background .18s}
  table.bt td.hintCell .hchip:hover,table.bt td.hintCell .hchip.hl{transform:translateY(-1px);filter:brightness(1.06)}
@@ -919,10 +920,12 @@ function autoRates(p){
 }
 function hintCell(p){
   ratesLoad();
-  const box=Number(p.box_qty)||0, def=((BEST[p.product_id]?.all?.[BEST_W[4]])||0)/7, factW=def;   // ручной старт и «факт» — последняя закрытая неделя ÷ 7
+  const box=Number(p.box_qty)||0, factW=((BEST[p.product_id]?.all?.[BEST_W[4]])||0)/7;   // «факт» для справки — последняя закрытая неделя ÷ 7
   const A=autoRates(p);
   return CELLS_W().map((w,i)=>{
-    const locked=i<LOCK_W, R=locked?Math.round((A[i]||0)*10)/10:rateOf(p,w,def);
+    // 21.12.2026: ручной старт третьей недели — плановый темп её дня (нет плана — «факт» последней закрытой недели)
+    const start=wkPlanRateW(p,w)||factW;
+    const locked=i<LOCK_W, R=locked?Math.round((A[i]||0)*10)/10:rateOf(p,w,start);
     const h=weekState(p,w,R), sw=supWeekForW(w), sb=weekBoxes(p,w);
     const lit=!h?'g':(h.zero.length?'r':'')+(h.less.length?'y':'')+(!h.zero.length&&!h.less.length?'g':'');
     const r=f=>nf.format(Math.round(f*10)/10);
@@ -975,7 +978,7 @@ function renderLT(){
     const HP=BT_MODE==='prod';   // 21.12.2026: подсказка по спросу — только в виде «Товары» (решение владельца)
     h+=`<div class="boost">${HAS_BOOST?'':'<div class="hint bad">Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql — до него ползунки не сохраняются</div>'}`
       +`<div class="bmode"><button class="btn2 ${BT_MODE==='grp'?'on':''}" onclick="btMode('grp')">Группы</button><button class="btn2 ${BT_MODE==='prod'?'on':''}" onclick="btMode('prod')">Товары</button><input id="btq" placeholder="Поиск по артикулу / названию" value="${esc(BT_Q)}" oninput="btSearch(this.value)"></div>`
-      +`<table class="bt"><colgroup><col style="width:${HP?'20%':'40%'}">${HP?'<col style="width:29%">':''}<col style="width:${HP?'36%':'45%'}"><col style="width:15%"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th>${HP?'<th title="Ручной темп на каждую из трёх недель, шт/дн; светофор — по кластерам (🔴 меньше недели, 🟡 меньше нормы 14 дн, 🟢 в норме); справа — план дня недели / последняя закрытая неделя, шт/дн">Спрос по неделям, шт/дн <span class="mute">· план / факт</span></th>':''}<th>Корректировка спроса, %</th><th>Коробов <span class="mute">/ шт</span></th></tr>`
+      +`<table class="bt"><colgroup><col style="width:${HP?'20%':'40%'}">${HP?'<col style="width:29%">':''}<col style="width:${HP?'36%':'45%'}"><col style="width:15%"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th>${HP?'<th title="Спрос по неделям, шт/дн: первые две недели — авто-темп ((остаток + в пути + поставка недели) ÷ 14 дн, править нельзя), третья — по плану дня; светофор по кластерам: 🔴 меньше недели, 🟡 меньше нормы (14 дн), 🟢 в норме; справа — план дня недели / факт последней закрытой недели, шт/дн">Спрос по неделям, шт/дн<span class="hleg">неделя · темп · хватит · план / факт</span></th>':''}<th>Корректировка спроса, %</th><th>Коробов <span class="mute">/ шт</span></th></tr>`
       +pg.map(it=>{ const k=it.key.replace(/'/g,'&#39;').replace(/"/g,'&quot;');
         return `<tr><td title="${it.title}">${it.offer?`<span class="rnp-link" title="Рука на пульсе — открыть" onclick="openRnp(event,'${String(it.offer).replace(/'/g,'&#39;').replace(/"/g,'&quot;')}')">${it.name}</span>`:it.name}${it.note||''}</td>${HP?`<td class="hintCell">${it.hint||''}</td>`:''}<td><span class="bsl"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v-5})">−</button><input type="range" min="-100" max="100" step="5" value="${it.v}" ${bEd?'':'disabled'} oninput="this.parentNode.querySelector('b').textContent=(this.value>0?'+':'')+this.value+'%'" onchange="setBoost('${k}',this.value)"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v+5})">+</button><b>${it.v>0?'+':''}${it.v}%</b></span></td><td>${nf.format(it.box)}${it.qty!=null&&it.qty>0?` <span class="mute">/ ${nf.format(it.qty)}</span>`:''}</td></tr>`; }).join('')
       +(items.length>LT_PER?Array.from({length:LT_PER-pg.length},()=>`<tr class="pad"><td colspan="${HP?4:3}"></td></tr>`).join(''):'')
