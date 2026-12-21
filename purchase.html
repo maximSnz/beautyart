@@ -902,14 +902,17 @@ function weekState(p,W,R){
 }
 // план дня недели (для справки в строке недели) и факт последней закрытой недели, шт/дн
 const wkPlanRateW=(p,w)=>{ let s=0; for(let i=0;i<7;i++) s+=pDay(p.product_id,addD(w,i)); return s/7; };
-// авто-темп первых двух недель (21.12.2026, предложение владельца): (остаток + в пути + поставка недели) ÷ 14 дн,
-// чтобы товар не заканчивался и не копился; поля этих недель в таблице заблокированы — считается по остаткам и поставкам
+// авто-темп первых двух недель (21.12.2026, предложение владельца): минимум из
+//   потолка по товару — (остаток + в пути + поставка недели) ÷ 14 дн и
+//   ожидаемого спроса — факт последней закрытой недели ÷ 7 (как старт ручных недель);
+// поля этих недель заблокированы — считается по остаткам и поставкам
 function autoRates(p){
   const box=Number(p.box_qty)||0, cells=CELLS_W(), tgt=14;
+  const cap=((BEST[p.product_id]?.all?.[BEST_W[4]])||0)/7;
   const sumBoxes=W=>S(p.rows,r=>supBoxes(p,r,W)*box);
   let stock=S(p.rows,r=>(r.av||0)+(r.tr||0));
-  const out=cells.map((W,i)=>{ if(i>=2) return null; stock+=sumBoxes(W); const R=Math.max(0,stock/tgt); stock-=R*7; return R; });
-  return out;
+  return cells.map((W,i)=>{ if(i>=2) return null; stock+=sumBoxes(W);
+    const ceil=stock/tgt, R=Math.max(0, cap>0?Math.min(cap,ceil):ceil); stock-=R*7; return R; });
 }
 function hintCell(p){
   ratesLoad();
