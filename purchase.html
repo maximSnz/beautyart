@@ -917,10 +917,11 @@ function hintCell(p){
     }
     const ti=HINT_TIPS.push({h:`Неделя ${ddmm(w)} · ручной темп ${r(R)} шт/дн`, rows, m:`Поставка недели: заявка ${ddmm(sw)} — ${sb?nf.format(sb)+' кор.':'нет'}. План ${r(wkPlanRateW(p,w))}, факт последней закрытой недели ${r(factW)}. Пока только показ: расчёт заказа не меняется`})-1;
     const dots=['g','y','r'].map(k=>`<i class="${k}${lit.includes(k)?' on':''}"></i>`).join('');
+    const first=w===CELLS_W()[0];   // 21.12.2026: справку «план / факт» пишем один раз на позицию (в первой строке недель)
     return `<div class="hr"><span class="hrl">${ddmm(w)}</span>`
       +`<input class="hrate" type="number" min="0" step="1" value="${Math.round(R*10)/10}" data-pid="${p.product_id}" data-w="${w}" title="Ручной темп на эту неделю, шт/дн" onchange="setRate(this)" onkeydown="if(event.key==='Enter')this.blur()">`
       +`<span class="hchip" data-ti="${ti}"><span class="tl">${dots}</span></span>`
-      +`<span class="hsup" data-ti="${ti}">план ${r(wkPlanRateW(p,w))} · факт ${r(factW)}</span></div>`;
+      +`<span class="hsup"${first?` data-ti="${ti}"`:''} title="${first?esc('План дня недели / последняя закрытая неделя, шт/дн'):''}">${first?`${r(wkPlanRateW(p,w))} / ${r(factW)}`:''}</span></div>`;
   }).join('');
 }
 function renderLT(){
@@ -952,7 +953,7 @@ function renderLT(){
     const HP=BT_MODE==='prod';   // 21.12.2026: подсказка по спросу — только в виде «Товары» (решение владельца)
     h+=`<div class="boost">${HAS_BOOST?'':'<div class="hint bad">Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql — до него ползунки не сохраняются</div>'}`
       +`<div class="bmode"><button class="btn2 ${BT_MODE==='grp'?'on':''}" onclick="btMode('grp')">Группы</button><button class="btn2 ${BT_MODE==='prod'?'on':''}" onclick="btMode('prod')">Товары</button><input id="btq" placeholder="Поиск по артикулу / названию" value="${esc(BT_Q)}" oninput="btSearch(this.value)"></div>`
-      +`<table class="bt"><colgroup><col style="width:${HP?'20%':'40%'}">${HP?'<col style="width:29%">':''}<col style="width:${HP?'36%':'45%'}"><col style="width:15%"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th>${HP?'<th title="Ручной темп на каждую из трёх недель, шт/дн; светофор — по кластерам (🔴 меньше недели, 🟡 меньше нормы 14 дн, 🟢 в норме)">Спрос по неделям, шт/дн</th>':''}<th>Корректировка спроса, %</th><th>Коробов <span class="mute">/ шт</span></th></tr>`
+      +`<table class="bt"><colgroup><col style="width:${HP?'20%':'40%'}">${HP?'<col style="width:29%">':''}<col style="width:${HP?'36%':'45%'}"><col style="width:15%"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th>${HP?'<th title="Ручной темп на каждую из трёх недель, шт/дн; светофор — по кластерам (🔴 меньше недели, 🟡 меньше нормы 14 дн, 🟢 в норме); справа — план дня недели / последняя закрытая неделя, шт/дн">Спрос по неделям, шт/дн <span class="mute">· план / факт</span></th>':''}<th>Корректировка спроса, %</th><th>Коробов <span class="mute">/ шт</span></th></tr>`
       +pg.map(it=>{ const k=it.key.replace(/'/g,'&#39;').replace(/"/g,'&quot;');
         return `<tr><td title="${it.title}">${it.offer?`<span class="rnp-link" title="Рука на пульсе — открыть" onclick="openRnp(event,'${String(it.offer).replace(/'/g,'&#39;').replace(/"/g,'&quot;')}')">${it.name}</span>`:it.name}${it.note||''}</td>${HP?`<td class="hintCell">${it.hint||''}</td>`:''}<td><span class="bsl"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v-5})">−</button><input type="range" min="-100" max="100" step="5" value="${it.v}" ${bEd?'':'disabled'} oninput="this.parentNode.querySelector('b').textContent=(this.value>0?'+':'')+this.value+'%'" onchange="setBoost('${k}',this.value)"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v+5})">+</button><b>${it.v>0?'+':''}${it.v}%</b></span></td><td>${nf.format(it.box)}${it.qty!=null&&it.qty>0?` <span class="mute">/ ${nf.format(it.qty)}</span>`:''}</td></tr>`; }).join('')
       +(items.length>LT_PER?Array.from({length:LT_PER-pg.length},()=>`<tr class="pad"><td colspan="${HP?4:3}"></td></tr>`).join(''):'')
