@@ -522,8 +522,8 @@ const MODE=()=>modeFor(SMGR);
 const MODE_FOR=p=>MODE_FORCE&&mgrOf(p)===SMGR?MODE_FORCE:modeFor(mgrOf(p));
 let WEEK=addD(keyOfMonday(new Date()),7),F='all',OPEN=null,OPEN1=new Set(),OPEN2=new Set(),OPEN3=new Set(),K1=[],K2=[],K3=[],NEED_ST=null;
 // дальше следующей недели не заглядываем: черновики создаются только на текущую и следующую недели (решение владельца 14.12.2026)
-// ВРЕМЕННО (16.12.2026, просьба владельца — тест недели 28.12): +14 вместо +7; убрать после теста
-const MAXW=addD(keyOfMonday(new Date()),14);
+// 21.12.2026: тест недели 28.12 закончен — вернули +7 (заглядывать на 04.01 нельзя)
+const MAXW=addD(keyOfMonday(new Date()),7);
 let WLT={},LT_SRC='',LINES=new Map(),PREV=new Map(),SUP={},NEEDS={},NORD={},MONTH_REQ={},MONTH_W={},MWEEKS=[],MODEL=[],DEBT={},FACT_OK=true;
 // корректировка потребности месяца (09.12.2026; 14.12.2026 — работает и на закрытом месяце): NEED_CTX / NEED_SET — контекст и настройки
 // потребности (need_calc.js), CORR — позиции для формы «артикул · было · стало · разница» (см. correctionModel)
