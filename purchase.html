@@ -255,6 +255,14 @@
  table.bt td.hintCell{font-size:.78em;line-height:1.45;text-align:left;padding-top:3px;padding-bottom:3px}
  table.bt td.hintCell .hr{display:flex;gap:6px;justify-content:space-between;align-items:baseline;white-space:nowrap}
  table.bt td.hintCell .hrl{color:#94a3b8}
+ table.bt td.hintCell .hchip{display:inline-flex;align-items:center;gap:6px;cursor:default;transition:transform .18s,filter .18s}
+ table.bt td.hintCell .hchip:hover,table.bt td.hintCell .hchip.hl{transform:translateY(-1px);filter:brightness(1.06)}
+ table.bt td.hintCell .hchip .tl{display:inline-flex;gap:3px}
+ table.bt td.hintCell .hchip .tl i{width:8px;height:8px;border-radius:50%;background:rgba(84,66,115,.18);transition:background .2s,box-shadow .2s,transform .2s}
+ table.bt td.hintCell .hchip:hover .tl i,table.bt td.hintCell .hchip.hl .tl i{transform:scale(1.12)}
+ table.bt td.hintCell .hchip.g .tl i:nth-child(1){background:#22c55e;box-shadow:0 0 0 2px rgba(34,197,94,.16)}
+ table.bt td.hintCell .hchip.y .tl i:nth-child(2){background:#eab308;box-shadow:0 0 0 2px rgba(234,179,8,.18)}
+ table.bt td.hintCell .hchip.r .tl i:nth-child(3){background:#E33D78;box-shadow:0 0 0 2px rgba(227,61,120,.16)}
  .bsl{display:inline-flex;align-items:center;gap:6px}.bsl input[type=range]{width:220px;accent-color:#E33D78}.bsl button{width:22px;height:24px;padding:0;border-radius:6px;background:#fff;color:#544273;border:1px solid rgba(84,66,115,.3);cursor:pointer}.bsl button:disabled,.bsl input:disabled{opacity:.4;cursor:default}.bsl b{font-weight:normal;min-width:44px;text-align:right;color:#1C0D2E}
  .chips{display:flex;flex-wrap:wrap;gap:8px}
  .chip{border:1.5px solid rgba(227,61,120,.35);background:#fdf2f7;color:#9d174d;border-radius:999px;padding:4px 10px;font-size:.9em}
@@ -799,7 +807,7 @@ function demandHint(p,rate){
   if(!(rate>0)) return null;
   const box=Number(p.box_qty)||0, sumAds=S(p.rows,r=>r.ads);
   if(!(sumAds>0)) return null;
-  let n=0,best=null; const zero=[],less=[],norms=new Set();
+  let n=0,best=null; const zero=[],less=[],ok=[],norms=new Set();
   p.rows.forEach(r=>{ const lt=WLT[r.c]; if(!(r.ads>0)||!lt||r.blocked||r.inactive) return;   // «Заказ запрещён» и неактивные кластеры не проверяем (заказа там нет)
     const rc=rate*r.ads/sumAds, cvg=cov(lt), tgt=Number(lt.target_days)||0, need=cvg+tgt;
     const cover=rc>0?((r.av||0)+(r.tr||0)+((r.prev||0)+(r.calc||0))*box)/rc:0, d=need-cover;
@@ -807,34 +815,37 @@ function demandHint(p,rate){
     norms.add(tgt);
     if(cover<cvg) zero.push({c:r.c,miss:cvg-cover});                     // запас обнулится раньше прихода заявки
     else if(d>0) less.push({c:r.c,days:cover-cvg});                      // до прихода дотянем, но запас меньше нормы
+    else ok.push({c:r.c,days:cover-cvg});                                // запас не меньше нормы (зелёное состояние — тоже списком)
   });
-  zero.sort((a,b)=>b.miss-a.miss); less.sort((a,b)=>a.days-b.days);
-  return n?{rate,n,zero,less,best,norm:norms.size===1?[...norms][0]:null}:null;
+  zero.sort((a,b)=>b.miss-a.miss); less.sort((a,b)=>a.days-b.days); ok.sort((a,b)=>a.days-b.days);
+  return n?{rate,n,zero,less,ok,best,norm:norms.size===1?[...norms][0]:null}:null;
 }
 // план недели заявки, шт/дн (как в «Плане продаж»: план дня ISO-месяца, выходной ×0,7)
 const wkPlanRate=p=>{ let s=0; for(let i=0;i<7;i++) s+=pDay(p.product_id,addD(WEEK,i)); return s/7; };
 const dnD=x=>nf.format(Math.round(x*10)/10);   // дни: целые, мелочь — одной десятой («−0,4 дн»)
 const dnM=x=>nf.format(Math.max(0.1,Math.round(x*10)/10));   // нехватка дней: не показываем «−0» (хотя бы −0,1 дн)
-// строка подсказки: «План 470/дн 🟢 запас +4 дн» / «Факт 410/дн 🔴 3/21 кл.» (в подсказке — два списка кластеров в столбик)
+let HINT_TIPS=[];   // содержимое подсказок к вердиктам (индекс — в data-ti у чипа)
+// подсказка к вердикту (21.12.2026): оформление как у остальных подсказок страницы (.ptip) — появляется с анимацией; без пояснения «что такое труба»
+function hintTip(lbl,rate,h){
+  const MAXL=10, rows=[];
+  const add=(arr,fmt,cls)=>{ arr.slice(0,MAXL).forEach(x=>rows.push(['  '+x.c,fmt(x),cls])); if(arr.length>MAXL) rows.push([`  … и ещё ${arr.length-MAXL}`,'']); };
+  if(h.zero.length){ rows.push([`🔴 не хватает до прихода заявки — ${h.zero.length} кл.`,'',null,true]); add(h.zero,x=>'−'+dnM(x.miss)+' дн','r'); }
+  if(h.less.length){ rows.push([`🟠 запас меньше ${h.norm?dnD(h.norm)+' дн':'нормы'} — ${h.less.length} кл.`,'',null,true]); add(h.less,x=>dnD(x.days)+' дн','y'); }
+  if(h.ok.length&&!h.zero.length&&!h.less.length){ rows.push([`🟢 запас не меньше ${h.norm?dnD(h.norm)+' дн':'нормы'} — ${h.ok.length} кл.`,'',null,true]); add(h.ok,x=>dnD(x.days)+' дн','g'); }
+  return {h:`${lbl} ${rate} шт/дн · кластеров ${h.n}`,rows};
+}
+// строка подсказки: светофор из трёх точек (21.12.2026, решение владельца — состояние не «скачет», точки всегда на месте) и счётчик; подробности — при наведении
 function hintCell(p){
   return [['План',wkPlanRate(p)],['Факт',(BEST[p.product_id]?.all?.[BEST_W[4]]||0)/7]].map(([lbl,rate])=>{
     const r=f=>nf.format(Math.round(f*10)/10);
     if(!(rate>0)) return `<div class="hr"><span class="hrl">${lbl}</span><span class="mute">${lbl==='План'?'план не задан':'продаж не было'}</span></div>`;
     const h=demandHint(p,rate);
     if(!h) return `<div class="hr"><span class="hrl">${lbl} ${r(rate)}/дн</span><span class="mute">нет кластеров</span></div>`;
-    // подсказка (21.12.2026, решение владельца): два списка в столбик — «запас обнуляется до прихода» и «запас меньше нормы»
-    const MAXL=10, part=arr=>arr.slice(0,MAXL).concat(arr.length>MAXL?[`   … и ещё ${arr.length-MAXL}`]:[]);
-    const tip=[`${lbl} ${r(rate)} шт/дн · кластеров ${h.n}`];
-    if(h.zero.length) tip.push('', `🔴 не хватает до прихода заявки — ${h.zero.length} кл.:`, ...part(h.zero).map(x=>`   ${x.c} −${dnM(x.miss)} дн`));
-    if(h.less.length) tip.push('', `🟠 запас меньше ${h.norm?dnD(h.norm)+' дн':'нормы'} — ${h.less.length} кл.:`, ...part(h.less).map(x=>`   ${x.c} ${dnD(x.days)} дн`));
-    if(!h.zero.length&&!h.less.length) tip.push('', '🟢 во всех кластерах запас не меньше нормы (приход + запас)');
-    tip.push('', 'труба = остаток Ozon + в пути + заявки прошлых недель + заказ этой недели');
-    const t=esc(tip.join('\n'));
-    // счётчик — только кластеры, где запас обнуляется (решение владельца 21.12.2026)
-    const chip=h.zero.length?`<span class="bad" title="${t}">🔴 ${h.zero.length}/${h.n} кл.</span>`
-             :h.less.length?`<span class="warn" title="${t}">🟠 ${h.less.length}/${h.n} кл.</span>`
-             :`<span class="ok" title="${t}">🟢 ${-h.best>=1?`запас +${dnD(-h.best)} дн`:'впритык'}</span>`;
-    return `<div class="hr"><span class="hrl">${lbl} ${r(rate)}/дн</span>${chip}</div>`;
+    // состояние: r — запас обнуляется до прихода заявки, y — дотянем, но запас меньше нормы, g — всё в норме
+    const st=h.zero.length?'r':h.less.length?'y':'g';
+    const txt=st==='r'?`${h.zero.length}/${h.n} кл.`:st==='y'?`${h.less.length}/${h.n} кл.`:(-h.best>=1?`запас +${dnD(-h.best)} дн`:'впритык');
+    const ti=HINT_TIPS.push(hintTip(lbl,r(rate),h))-1;
+    return `<div class="hr"><span class="hrl">${lbl} ${r(rate)}/дн</span><span class="hchip ${st}" data-ti="${ti}"><span class="tl"><i></i><i></i><i></i></span><b class="${st==='r'?'bad':st==='y'?'warn':'ok'}">${txt}</b></span></div>`;
   }).join('');
 }
 function renderLT(){
@@ -854,6 +865,7 @@ function renderLT(){
   if(live){
     // повышение спроса: «Группы | Товары» (17.11.2026), по 5 строк на странице
     const bo=BOOST(), bEd=HAS_BOOST&&live, byG={}; MODEL.forEach(p=>{ const g=p.grp||'Без категории'; (byG[g]=byG[g]||[]).push(p); });
+    HINT_TIPS=[];   // 21.12.2026: содержимое подсказок к вердиктам пересобирается при каждой отрисовке
     let items;
     // порядок списка — стабильный, по названию группы / артикулу (16.12.2026: раньше по коробам, и список «прыгал» при движении ползунка)
     if(BT_MODE==='grp') items=Object.keys(byG).sort((a,b)=>a.localeCompare(b,'ru')).map(g=>({key:g,name:esc(g),note:'',offer:'',title:'',v:Number(bo[SMGR+'|'+g])||0,box:S(byG[g],calcOf)}));
@@ -901,6 +913,8 @@ function renderLT(){
     h+=`<div class="ssec"><h4>🚫 Товары не заказываем</h4>${HAS_EXCL?`<div class="xsearch"><input id="xq" placeholder="Найти товар: артикул или название" autocomplete="off" oninput="xSearch(this.value)"><div class="xres" id="xres"></div></div>`:'<div class="hint bad">Нужен SQL 2026-11-17_purchase_excluded.sql</div>'}${xs.length?`<div class="chips">${xs.map(p=>`<span class="chip" title="${esc(p.name)}">${esc(p.offer_id)}<button title="Вернуть в расчёт" onclick="setExcl(${p.product_id},false)">✕</button></span>`).join('')}</div>`:''}</div>`;
   }
   document.getElementById('lt').innerHTML=h;
+  // 21.12.2026: подсказки к вердиктам спроса — общий .ptip страницы (появляется с анимацией); при перерисовке старая прячется
+  { const tp=document.querySelector('.ptip.on'); if(tp) tp.classList.remove('on'); ptipOn(document.getElementById('lt'),'td.hintCell .hchip',el=>HINT_TIPS[+el.dataset.ti]); }
 }
 function xSearch(q){
   const el=document.getElementById('xres'); q=String(q||'').trim().toLowerCase();
