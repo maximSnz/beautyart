@@ -794,39 +794,46 @@ function modeTotals(){
 // 21.12.2026: подсказка к ползунку спроса (вид «Товары») — хватит ли «трубы» до прихода заявки + запаса (границы — как в расчёте).
 // Труба — то, что в расчёте закрывает спрос: остаток Ozon + в пути + заявки прошлых недель (prev) + заказ этой недели (calc).
 // По кластерам: темп кластера — его доля спроса Ozon; покрытие = труба ÷ темп; цель = срок поставки (покрытие) + запас (сроки кластера).
+// Два списка (решение владельца 21.12.2026): zero — запас обнуляется ДО прихода заявки («не хватает»), less — дотянем до прихода, но запас меньше нормы (target_days, обычно 14 дн).
 function demandHint(p,rate){
   if(!(rate>0)) return null;
   const box=Number(p.box_qty)||0, sumAds=S(p.rows,r=>r.ads);
   if(!(sumAds>0)) return null;
-  let n=0,bad=0,zero=0,worst=null,best=null,list=[];
+  let n=0,best=null; const zero=[],less=[],norms=new Set();
   p.rows.forEach(r=>{ const lt=WLT[r.c]; if(!(r.ads>0)||!lt||r.blocked||r.inactive) return;   // «Заказ запрещён» и неактивные кластеры не проверяем (заказа там нет)
-    const rc=rate*r.ads/sumAds, need=cov(lt)+(Number(lt.target_days)||0);
+    const rc=rate*r.ads/sumAds, cvg=cov(lt), tgt=Number(lt.target_days)||0, need=cvg+tgt;
     const cover=rc>0?((r.av||0)+(r.tr||0)+((r.prev||0)+(r.calc||0))*box)/rc:0, d=need-cover;
-    n++; if(best==null||d>best) best=d;                                  // best — максимальный дефицит (минус — запас)
-    if(d>0){ bad++; if(!worst||d>worst.d) worst={c:r.c,d}; list.push({c:r.c,d}); }
-    if(rc>0&&cover<cov(lt)) zero++;                                      // труба кончается раньше прихода заявки
+    n++; if(best==null||d>best) best=d;                                  // best — максимальный дефицит (минус — запас к приходу, больше нормы)
+    norms.add(tgt);
+    if(cover<cvg) zero.push({c:r.c,miss:cvg-cover});                     // запас обнулится раньше прихода заявки
+    else if(d>0) less.push({c:r.c,days:cover-cvg});                      // до прихода дотянем, но запас меньше нормы
   });
-  return n?{rate,n,bad,zero,worst,best,list}:null;
+  zero.sort((a,b)=>b.miss-a.miss); less.sort((a,b)=>a.days-b.days);
+  return n?{rate,n,zero,less,best,norm:norms.size===1?[...norms][0]:null}:null;
 }
 // план недели заявки, шт/дн (как в «Плане продаж»: план дня ISO-месяца, выходной ×0,7)
 const wkPlanRate=p=>{ let s=0; for(let i=0;i<7;i++) s+=pDay(p.product_id,addD(WEEK,i)); return s/7; };
 const dnD=x=>nf.format(Math.round(x*10)/10);   // дни: целые, мелочь — одной десятой («−0,4 дн»)
-// строка подсказки: «План 470/дн 🟢 запас +4 дн» / «Факт 410/дн 🔴 6/25 кл. · Казань −7 дн» (полный список — при наведении)
+const dnM=x=>nf.format(Math.max(0.1,Math.round(x*10)/10));   // нехватка дней: не показываем «−0» (хотя бы −0,1 дн)
+// строка подсказки: «План 470/дн 🟢 запас +4 дн» / «Факт 410/дн 🔴 3/21 кл.» (в подсказке — два списка кластеров в столбик)
 function hintCell(p){
   return [['План',wkPlanRate(p)],['Факт',(BEST[p.product_id]?.all?.[BEST_W[4]]||0)/7]].map(([lbl,rate])=>{
     const r=f=>nf.format(Math.round(f*10)/10);
     if(!(rate>0)) return `<div class="hr"><span class="hrl">${lbl}</span><span class="mute">${lbl==='План'?'план не задан':'продаж не было'}</span></div>`;
     const h=demandHint(p,rate);
     if(!h) return `<div class="hr"><span class="hrl">${lbl} ${r(rate)}/дн</span><span class="mute">нет кластеров</span></div>`;
-    const srt=h.list.slice().sort((a,b)=>b.d-a.d);
-    const tip=`${lbl} ${r(rate)} шт/дн · кластеров ${h.n}`
-      +(h.bad?`\n🔴 дефицит в ${h.bad} из ${h.n}: ${srt.slice(0,8).map(x=>`${x.c} −${dnD(x.d)} дн`).join(', ')}${srt.length>8?` и ещё ${srt.length-8}`:''}`
-             :`\n🟢 во всех кластерах хватает до прихода + запас`)
-      +(h.zero?`\n⚠ в ${h.zero} кластерах труба кончается раньше прихода заявки`:'')
-      +`\nтруба = остаток Ozon + в пути + заявки прошлых недель + заказ этой недели`;
-    const t=esc(tip);
-    const chip=h.bad?`<span class="bad" title="${t}">🔴 ${h.bad}/${h.n} кл.${h.worst?` · ${esc(h.worst.c)} −${dnD(h.worst.d)} дн`:''}</span>`
-                    :`<span class="ok" title="${t}">🟢 ${-h.best>=1?`запас +${dnD(-h.best)} дн`:'впритык'}</span>`;
+    // подсказка (21.12.2026, решение владельца): два списка в столбик — «запас обнуляется до прихода» и «запас меньше нормы»
+    const MAXL=10, part=arr=>arr.slice(0,MAXL).concat(arr.length>MAXL?[`   … и ещё ${arr.length-MAXL}`]:[]);
+    const tip=[`${lbl} ${r(rate)} шт/дн · кластеров ${h.n}`];
+    if(h.zero.length) tip.push('', `🔴 не хватает до прихода заявки — ${h.zero.length} кл.:`, ...part(h.zero).map(x=>`   ${x.c} −${dnM(x.miss)} дн`));
+    if(h.less.length) tip.push('', `🟠 запас меньше ${h.norm?dnD(h.norm)+' дн':'нормы'} — ${h.less.length} кл.:`, ...part(h.less).map(x=>`   ${x.c} ${dnD(x.days)} дн`));
+    if(!h.zero.length&&!h.less.length) tip.push('', '🟢 во всех кластерах запас не меньше нормы (приход + запас)');
+    tip.push('', 'труба = остаток Ozon + в пути + заявки прошлых недель + заказ этой недели');
+    const t=esc(tip.join('\n'));
+    // счётчик — только кластеры, где запас обнуляется (решение владельца 21.12.2026)
+    const chip=h.zero.length?`<span class="bad" title="${t}">🔴 ${h.zero.length}/${h.n} кл.</span>`
+             :h.less.length?`<span class="warn" title="${t}">🟠 ${h.less.length}/${h.n} кл.</span>`
+             :`<span class="ok" title="${t}">🟢 ${-h.best>=1?`запас +${dnD(-h.best)} дн`:'впритык'}</span>`;
     return `<div class="hr"><span class="hrl">${lbl} ${r(rate)}/дн</span>${chip}</div>`;
   }).join('');
 }
