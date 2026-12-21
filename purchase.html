@@ -255,14 +255,14 @@
  table.bt td.hintCell{font-size:.78em;line-height:1.45;text-align:left;padding-top:3px;padding-bottom:3px}
  table.bt td.hintCell .hr{display:flex;gap:6px;justify-content:space-between;align-items:baseline;white-space:nowrap}
  table.bt td.hintCell .hrl{color:#94a3b8}
- table.bt td.hintCell .hchip{display:inline-flex;align-items:center;gap:6px;cursor:default;transition:transform .18s,filter .18s}
+ table.bt td.hintCell .hchip{display:inline-flex;align-items:center;gap:6px;padding:2px 5px;border-radius:6px;cursor:help;transition:transform .18s,filter .18s,background .18s}
  table.bt td.hintCell .hchip:hover,table.bt td.hintCell .hchip.hl{transform:translateY(-1px);filter:brightness(1.06)}
  table.bt td.hintCell .hchip .tl{display:inline-flex;gap:3px}
  table.bt td.hintCell .hchip .tl i{width:8px;height:8px;border-radius:50%;background:rgba(84,66,115,.18);transition:background .2s,box-shadow .2s,transform .2s}
  table.bt td.hintCell .hchip:hover .tl i,table.bt td.hintCell .hchip.hl .tl i{transform:scale(1.12)}
- table.bt td.hintCell .hchip.g .tl i:nth-child(1){background:#22c55e;box-shadow:0 0 0 2px rgba(34,197,94,.16)}
- table.bt td.hintCell .hchip.y .tl i:nth-child(2){background:#eab308;box-shadow:0 0 0 2px rgba(234,179,8,.18)}
- table.bt td.hintCell .hchip.r .tl i:nth-child(3){background:#E33D78;box-shadow:0 0 0 2px rgba(227,61,120,.16)}
+ table.bt td.hintCell .hchip .tl i.g.on{background:#22c55e;box-shadow:0 0 0 2px rgba(34,197,94,.16)}
+ table.bt td.hintCell .hchip .tl i.y.on{background:#eab308;box-shadow:0 0 0 2px rgba(234,179,8,.18)}
+ table.bt td.hintCell .hchip .tl i.r.on{background:#E33D78;box-shadow:0 0 0 2px rgba(227,61,120,.16)}
  .bsl{display:inline-flex;align-items:center;gap:6px}.bsl input[type=range]{width:220px;accent-color:#E33D78}.bsl button{width:22px;height:24px;padding:0;border-radius:6px;background:#fff;color:#544273;border:1px solid rgba(84,66,115,.3);cursor:pointer}.bsl button:disabled,.bsl input:disabled{opacity:.4;cursor:default}.bsl b{font-weight:normal;min-width:44px;text-align:right;color:#1C0D2E}
  .chips{display:flex;flex-wrap:wrap;gap:8px}
  .chip{border:1.5px solid rgba(227,61,120,.35);background:#fdf2f7;color:#9d174d;border-radius:999px;padding:4px 10px;font-size:.9em}
@@ -526,7 +526,7 @@ const mgrOf=p=>matrixOf(p.offer_id)||p.m;
 const boostOf=p=>{const b=BOOST(), m=mgrOf(p), pid=p.product_id;
   const v=(b[m+'|p:'+pid]!=null)?b[m+'|p:'+pid]:(b[m+'|'+p.grp]!=null?b[m+'|'+p.grp]:(b['p:'+pid]!=null?b['p:'+pid]:b[p.grp]));
   return Number(v)||0;};
-let BT_MODE='grp', BT_Q='';
+let BT_MODE='prod', BT_Q='';   // 21.12.2026: по умолчанию открыт вид «Товары» (просьба владельца)
 // товары, которые не заказываем (17.11.2026, решение владельца): справочник purchase_excluded; в черновике товар пропадает из заявки
 let EXCL=new Set(),HAS_EXCL=false;
 // 'last1' (17.11.2026, решение владельца) — последняя закрытая неделя товара (заказы ÷ 7), по кластерам — в долях ads_cluster
@@ -841,11 +841,12 @@ function hintCell(p){
     if(!(rate>0)) return `<div class="hr"><span class="hrl">${lbl}</span><span class="mute">${lbl==='План'?'план не задан':'продаж не было'}</span></div>`;
     const h=demandHint(p,rate);
     if(!h) return `<div class="hr"><span class="hrl">${lbl} ${r(rate)}/дн</span><span class="mute">нет кластеров</span></div>`;
-    // состояние: r — запас обнуляется до прихода заявки, y — дотянем, но запас меньше нормы, g — всё в норме
-    const st=h.zero.length?'r':h.less.length?'y':'g';
-    const txt=st==='r'?`${h.zero.length}/${h.n} кл.`:st==='y'?`${h.less.length}/${h.n} кл.`:(-h.best>=1?`запас +${dnD(-h.best)} дн`:'впритык');
+    // светофор (21.12.2026, просьбы владельца): горит столько точек, сколько списков в подсказке — есть и обнуления, и недобор → две точки.
+    // Текста-счётчика в строке нет (просьба владельца 21.12.2026) — числа кластеров только в подсказке при наведении
+    const lit=(h.zero.length?'r':'')+(h.less.length?'y':'')+(!h.zero.length&&!h.less.length?'g':'');
     const ti=HINT_TIPS.push(hintTip(lbl,r(rate),h))-1;
-    return `<div class="hr"><span class="hrl">${lbl} ${r(rate)}/дн</span><span class="hchip ${st}" data-ti="${ti}"><span class="tl"><i></i><i></i><i></i></span><b class="${st==='r'?'bad':st==='y'?'warn':'ok'}">${txt}</b></span></div>`;
+    const dots=['g','y','r'].map(k=>`<i class="${k}${lit.includes(k)?' on':''}"></i>`).join('');
+    return `<div class="hr"><span class="hrl">${lbl} ${r(rate)}/дн</span><span class="hchip" data-ti="${ti}"><span class="tl">${dots}</span></span></div>`;
   }).join('');
 }
 function renderLT(){
