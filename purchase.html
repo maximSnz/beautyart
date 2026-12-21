@@ -193,6 +193,7 @@
  .smodal.on{opacity:1;pointer-events:auto}
  .spanel{background:#fff;border-radius:18px;box-shadow:0 24px 60px rgba(28,13,46,.35);width:min(1280px,100%);max-height:90vh;display:flex;flex-direction:column;transform:translateY(14px) scale(.98);transition:transform .22s}
  .smodal.on .spanel{transform:none}
+ #lt{overscroll-behavior:contain}   /* 21.12.2026: прокрутка внутри окна настроек не «уезжает» на страницу под окном */
  .rnppanel{width:min(1560px,100%)}
  #rnpFrame{width:100%;height:72vh;border:0;border-radius:12px;background:#fff;display:block}
  .rnp-link{cursor:pointer;border-bottom:1px dotted currentColor}
@@ -381,13 +382,7 @@
       </div>
     </div>
 
-    <!-- 21.12.2026 (просьба владельца): щелчок по артикулу в списке «Товары» открывает «Руку на пульсе» этого товара -->
-    <div class="smodal" id="rnpModal" onclick="if(event.target===this)closeRnp()">
-      <div class="spanel rnppanel" role="dialog" aria-label="Рука на пульсе">
-        <div class="shead"><div><div class="stitle">🩺 Рука на пульсе</div><div class="ssub" id="rnpSub"></div></div><button class="sx" onclick="closeRnp()" title="Закрыть (Esc)">✕</button></div>
-        <div class="sbody"><iframe id="rnpFrame" title="Рука на пульсе"></iframe></div>
-      </div>
-    </div>
+    <!-- окно «Рука на пульсе» создаётся только при открытии (21.12.2026) — постоянный слой ломал прокрутку окна настроек -->
 
 
     <div class="sechead">
@@ -783,16 +778,34 @@ function openSetFor(m){ SET_BOOST=null; SMGR=m; document.getElementById('setModa
 function closeSet(){ document.getElementById('setModal').classList.remove('on'); if(SET_BOOST!=null) SET_BOOST=null; build(); render(); }   // закрытие — без «Сохранить» откат; состав заявки восстанавливается
 function setMgr(m){ SMGR=m; build(); render(); }   // чей расчёт настраиваем (Илья/Ольга), 16.12.2026
 // «Рука на пульсе» по щелчку на артикул (21.12.2026, просьба владельца) — как на главной и в «Плане продаж»:
-// plan.html своего юрлица в режиме встраивания (таблица товара); метка кэша та же, что PR_RNP_V в beautyart-home/index.html — менять вместе
+// plan.html своего юрлица в режиме встраивания (таблица товара); метка кэша та же, что PR_RNP_V в beautyart-home/index.html — менять вместе.
+// 21.12.2026: окно создаётся только при открытии и удаляется при закрытии — постоянный слой с backdrop-filter ломал прокрутку окна настроек
 const RNP_V='20261218a';
 function openRnp(ev,offer){
   if(ev) ev.stopPropagation();
   if(!offer) return;
-  document.getElementById('rnpSub').textContent=offer;
-  document.getElementById('rnpFrame').src=`plan.html?embed=1&v=${RNP_V}&pulse=${encodeURIComponent(offer)}`;
-  document.getElementById('rnpModal').classList.add('on');
+  closeRnp();
+  const ov=document.createElement('div'); ov.className='smodal'; ov.id='rnpModal';
+  ov.addEventListener('click',e=>{ if(e.target===ov) closeRnp(); });
+  ov.innerHTML=`<div class="spanel rnppanel" role="dialog" aria-label="Рука на пульсе">
+      <div class="shead"><div><div class="stitle">🩺 Рука на пульсе</div><div class="ssub">${esc(offer)}</div></div><button class="sx" title="Закрыть (Esc)">✕</button></div>
+      <div class="sbody"><iframe id="rnpFrame" title="Рука на пульсе" src="plan.html?embed=1&v=${RNP_V}&pulse=${encodeURIComponent(offer)}"></iframe></div>
+    </div>`;
+  ov.querySelector('.sx').onclick=closeRnp;
+  document.body.appendChild(ov);
+  requestAnimationFrame(()=>ov.classList.add('on'));
 }
-function closeRnp(){ const m=document.getElementById('rnpModal'); if(!m) return; m.classList.remove('on'); const f=document.getElementById('rnpFrame'); if(f) f.removeAttribute('src'); }
+function closeRnp(){ const m=document.getElementById('rnpModal'); if(m&&m.parentNode) m.parentNode.removeChild(m); }
+// 21.12.2026 (жалоба владельца: «не скролится окно настроек»): колесо крутит содержимое окна, даже если курсор над шапкой, подвалом или отступами,
+// и не «уезжает» на страницу под окном; подсказки при прокрутке прячем
+document.addEventListener('wheel',e=>{
+  const m=document.getElementById('setModal'); if(!m||!m.classList.contains('on')) return;
+  const tp=document.querySelector('.ptip.on'); if(tp) tp.classList.remove('on');
+  if(document.getElementById('rnpModal')) return;                    // открыто окно РНП — оно своё
+  const lt=document.getElementById('lt'); if(!lt||e.target.closest('#lt')) return;
+  const d=e.deltaY||0; if(!d) return;
+  const before=lt.scrollTop; lt.scrollTop=before+d; if(lt.scrollTop!==before) e.preventDefault();
+},{passive:false});
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ const r=document.getElementById('rnpModal'); if(r&&r.classList.contains('on')){ closeRnp(); return; } const c=document.getElementById('corrModal'); if(c&&c.classList.contains('on')) closeCorr(); else closeSet(); } });
 function modeTotals(){
   const out={};
@@ -828,11 +841,13 @@ let HINT_TIPS=[];   // содержимое подсказок к вердикт
 // подсказка к вердикту (21.12.2026): оформление как у остальных подсказок страницы (.ptip) — появляется с анимацией; без пояснения «что такое труба»
 function hintTip(lbl,rate,h){
   const rows=[];
-  // 21.12.2026 (просьба владельца): список кластеров выводится полностью, без сокращения «… и ещё N»
+  // 21.12.2026 (просьба владельца): список кластеров выводится полностью, без сокращения «… и ещё N»,
+  // и всегда показываются все три группы (красная → жёлтая → зелёная), чтобы картинка не «прыгала» между состояниями
   const add=(arr,fmt,cls)=>arr.forEach(x=>rows.push(['  '+x.c,fmt(x),cls]));
-  if(h.zero.length){ rows.push([`🔴 не хватает до прихода заявки — ${h.zero.length} кл.`,'',null,true]); add(h.zero,x=>'−'+dnM(x.miss)+' дн','r'); }
-  if(h.less.length){ rows.push([`🟠 запас меньше ${h.norm?dnD(h.norm)+' дн':'нормы'} — ${h.less.length} кл.`,'',null,true]); add(h.less,x=>dnD(x.days)+' дн','y'); }
-  if(h.ok.length&&!h.zero.length&&!h.less.length){ rows.push([`🟢 запас не меньше ${h.norm?dnD(h.norm)+' дн':'нормы'} — ${h.ok.length} кл.`,'',null,true]); add(h.ok,x=>dnD(x.days)+' дн','g'); }
+  const grp=(head,arr,fmt,cls)=>{ rows.push([`${head}${arr.length?` — ${arr.length} кл.`:''}`,'',null,true]); if(arr.length) add(arr,fmt,cls); else rows.push(['  — нет','','m']); };
+  grp('🔴 не хватает до прихода заявки',h.zero,x=>'−'+dnM(x.miss)+' дн','r');
+  grp(`🟠 запас меньше ${h.norm?dnD(h.norm)+' дн':'нормы'}`,h.less,x=>dnD(x.days)+' дн','y');
+  grp(`🟢 запас не меньше ${h.norm?dnD(h.norm)+' дн':'нормы'}`,h.ok,x=>dnD(x.days)+' дн','g');
   return {h:`${lbl} ${rate} шт/дн · кластеров ${h.n}`,rows};
 }
 // строка подсказки: светофор из трёх точек (21.12.2026, решение владельца — состояние не «скачет», точки всегда на месте) и счётчик; подробности — при наведении
