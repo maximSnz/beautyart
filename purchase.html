@@ -873,7 +873,7 @@ const weekBoxes=(p,w)=>{ if(w===WEEK) return calcOf(p); const o=MONTH_W[p.produc
 const supWeekForW=w=>addD(w,-7);                       // поставка недели W — заявка недели W−7 (решение владельца)
 const CELLS_W=()=>[0,7,14].map(k=>addD(keyOfMonday(new Date()),k));   // ячейки: текущая календарная неделя и две следующие
 // хватит ли запаса на неделе W при ручном темпе: остаток + приходы (заявки недель ≤ W−7) − продажи до W (по ручным темпам)
-// светофор: 🔴 хватает меньше 7 дн (обнулимся внутри недели), 🟡 меньше 7 дн + запас, 🟢 хватает с запасом
+// норма — как в расчёте: оборачиваемость в день поставки (запас 14 дн, неделя уже внутри); 🔴 — меньше 7 дн (обнулимся внутри недели)
 const WK_DAYS=7;
 function weekState(p,W,R){
   if(!(R>0)) return null;
@@ -887,7 +887,7 @@ function weekState(p,W,R){
     stock+=weekBoxes(p,supWeekForW(w))*box;            // поставка недели w (заявка w−7) пришла
     stock-=rateOf(p,w,S(p.rows,r=>r.ads))*7; });       // продажи до недели W по ручным темпам
   const cover=(stock+weekBoxes(p,supWeekForW(W))*box)/R;
-  const norm=WK_DAYS+tgt;
+  const norm=tgt;                                      // 21.12.2026: норма — только запас (неделя уже включена в оборачиваемость)
   return {cover,cvg,tgt,stock,week:WK_DAYS,surplus:cover-WK_DAYS,need:norm,best:norm-cover};
 }
 function hintCell(p){
@@ -902,9 +902,8 @@ function hintCell(p){
       [`Поставка: заявка недели ${ddmm(sw)}`, sb?`${nf.format(sb)} кор. = ${nf.format(sb*box)} шт`:'нет'],
       ['Остаток Ozon + в пути', nf.format(Math.round(st.stock))+' шт'],
       ['Хватит при этом темпе', r(st.cover)+' дн','G'], null,
-      ['На неделю нужно', st.week+' дн'],
-      ['  запас (норма)', r(st.tgt)+' дн'],
-      ['  итого', r(st.need)+' дн','G'], null,
+      ['Норма в день поставки (запас)', r(st.tgt)+' дн','G'],
+      ['  (неделя уже внутри оборачиваемости)',''], null,
       st.surplus<0?['Итог',`не хватает ${r(-st.surplus)} дн на саму неделю`,'r']:(st.best>0?['Итог',`на неделю хватит, до нормы не хватает ${r(st.best)} дн`,'y']:['Итог',`запас ${r(-st.best)} дн сверх нормы`,'g'])
     ]:[['Нет сроков']], m:`Срок поставки товара ≈ ${r(st?st.cvg:0)} дн (средневзвешенно по кластерам). Пока только показ: расчёт заказа не меняется`})-1;
     const dots=['g','y','r'].map(k=>`<i class="${k}${lit===k?' on':''}"></i>`).join('');
