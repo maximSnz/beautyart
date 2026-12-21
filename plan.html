@@ -3633,7 +3633,11 @@ async function embedMarket(pid){const box=document.getElementById('embedMarket')
     const repDates=[];
     const recs=[];
     for(const k of keys){const M=mem.filter(x=>x.grp_key===k),title=M[0]?.title||k,shown=String(title).replace(/^G\d+\.\s*/,'');   // номер G1… из Excel-разбора на экране не показываем (решение владельца 06.11.2026)
-      const R=M.map(m=>({m,r:lastRep.get(m.sku)})),rd=R.map(x=>x.r?.report_date).filter(Boolean).sort().pop();
+      const R=M.map(m=>({m,r:lastRep.get(m.sku)})),rdWas=R.map(x=>x.r?.report_date).filter(Boolean).sort().pop();
+      // 21.12.2026 (решение владельца): дата в шапке группы — актуальная дата отчёта её категории, а не последняя, в которой были мы:
+      // если наши SKU в свежий отчёт не попали (ниже порога топ-1000), в строках пишется «нет в отчёте» с этой датой — сразу видно, что отчёт свежий
+      const cat=(R.find(x=>x.m.role==='our'&&x.r)||R.find(x=>x.r)||{}).r?.category||null;
+      const rd=(await mktLastRep(cat))||rdWas;
       if(rd)repDates.push(rd);
       const rows=R.map(x=>({...x,v:x.r&&x.r.report_date===rd?mktRepVals(x.r):null})).sort((a,b)=>(b.v?.sum??-1)-(a.v?.sum??-1));
       rows.forEach(x=>{const s=SNAP.get(x.m.sku);if(x.v&&s){x.v.nowp=mktMinP(s);x.v.nowpS=s;}});
@@ -3655,7 +3659,7 @@ async function embedMarket(pid){const box=document.getElementById('embedMarket')
       });
       html+='</tbody></table>';
       recs.push([shown,rows]);
-      if(ed){const ourRow=R.find(x=>x.m.role==='our'&&x.r&&x.r.report_date===rd)?.r;
+      if(ed){const ourRow=R.find(x=>x.m.role==='our'&&x.r)?.r;   // категория и продавец — по нашему последнему отчёту (дата шапки может быть свежее)
         html+=`<div class="mkedit"><input type="text" placeholder="SKU или ссылка на товар Ozon" size="36"> <select>${Object.entries(MKT_ROLE).filter(([v])=>v!=='our').map(([v,l])=>`<option value="${v}"${v==='competitor'?' selected':''}>${l}</option>`).join('')}</select> <button class="mkbtn" data-k="${esc(k)}" data-t="${esc(title)}" onclick="mktAddSku(this,'${pid}')">+ Добавить</button>`
           +`<div class="mkcandbox" data-k="${esc(k)}" data-t="${esc(title)}" data-pid="${pid}" data-cat="${esc(ourRow?.category||'')}" data-seller="${esc(ourRow?.seller||'Beauty Art')}" data-skus="${esc(M.map(m=>m.sku).join(','))}"><div class="mkof" style="margin-top:6px">Кандидаты из отчёта: <select class="mkcat" onchange="mktCand(this.closest('.mkcandbox'))"><option>загрузка…</option></select> <input class="mkq" type="text" placeholder="поиск по названию, например 45x90" size="30" oninput="clearTimeout(this._t);this._t=setTimeout(()=>mktCand(this.closest('.mkcandbox')),400)"> <span class="mkcnote"></span></div><div class="mkclist"></div></div></div>`;}}
     // наши размеры без группы — создать группу вручную
@@ -3723,6 +3727,12 @@ async function mktUpload(inp,pid){const st=document.getElementById('mktUp'),file
 // кандидаты в группу (06.11.2026, решение владельца): категория — любой загруженный отчёт (последний по дате), по умолчанию — категория нашей строки;
 // поиск по названию (в «45x90» / «45х90» / «45*90» знак между числами — любой символ); без членов группы и наших товаров; до 15 по заказам
 let MKT_CATS=null;
+// актуальная дата отчёта категории (21.12.2026): последняя загруженная дата по категории, а не дата, в которой были наши SKU
+const MKT_LAST=new Map();
+async function mktLastRep(cat){if(!cat)return null;if(MKT_LAST.has(cat))return MKT_LAST.get(cat);
+  let d=null;try{const r=await fetch(SUPABASE_URL+`/rest/v1/market_report?category=eq.${encodeURIComponent(cat)}&select=report_date&order=report_date.desc&limit=1`,{headers:HD});
+    if(r.ok){const a=await r.json();d=a[0]?.report_date||null;}}catch(e){d=null;}
+  MKT_LAST.set(cat,d);return d;}
 async function mktCats(){if(!MKT_CATS)MKT_CATS=mktGet(`market_report?report_date=gte.${addDaysISO(localISO(new Date()),-60)}&select=category,report_date&order=report_date.desc,category,sku`)
   .then(a=>{const m=new Map();a.forEach(x=>{if(!m.has(x.category))m.set(x.category,x.report_date);});return m;}).catch(e=>{MKT_CATS=null;throw e;});return MKT_CATS;}
 async function mktCandInit(box){const sel=box.querySelector('.mkcat');
