@@ -256,6 +256,9 @@
  table.bt td.hintCell{font-size:.78em;line-height:1.45;text-align:left;padding-top:3px;padding-bottom:3px}
  table.bt td.hintCell .hr{display:flex;gap:6px;justify-content:space-between;align-items:baseline;white-space:nowrap}
  table.bt td.hintCell .hrl{color:#94a3b8}
+ table.bt td.hintCell .hrate{width:52px;padding:1px 4px;border:1px solid rgba(84,66,115,.25);border-radius:6px;text-align:right;font:inherit;font-size:1em;color:#1C0D2E;background:#fff}
+ table.bt td.hintCell .hsup{overflow:hidden;text-overflow:ellipsis;max-width:120px;cursor:help}
+ table.bt td.hintCell .hr{gap:4px}
  table.bt td.hintCell .hchip{display:inline-flex;align-items:center;gap:6px;padding:2px 5px;border-radius:6px;cursor:help;transition:transform .18s,filter .18s,background .18s}
  table.bt td.hintCell .hchip:hover,table.bt td.hintCell .hchip.hl{transform:translateY(-1px);filter:brightness(1.06)}
  table.bt td.hintCell .hchip .tl{display:inline-flex;gap:3px}
@@ -851,18 +854,63 @@ function hintTip(lbl,rate,h){
   return {h:`${lbl} ${rate} шт/дн · кластеров ${h.n}`,rows};
 }
 // строка подсказки: светофор из трёх точек (21.12.2026, решение владельца — состояние не «скачет», точки всегда на месте) и счётчик; подробности — при наведении
+// 21.12.2026 (просьба владельца): вместо темпов «План/Факт» — три ручных недельных темпа; рядом с каждым — поставка этой недели
+// («сдвиг на неделю»: поставка недели W — это заявка недели W−7), светофор по каждому темпу. Пока только показ: расчёт заказа не меняется.
+let RATES={};
+const ratesLoad=()=>{ try{ RATES=JSON.parse(localStorage.getItem('ba_rates_'+ENTITY)||'{}')||{}; }catch(e){ RATES={}; } };
+const rateKey=(pid,w)=>pid+'|'+w;
+const rateOf=(p,w,def)=>{ const v=RATES[rateKey(p.product_id,w)]; return v==null?def:Number(v); };
+function setRate(el){
+  const pid=el&&el.dataset?el.dataset.pid:null, w=el&&el.dataset?el.dataset.w:null; if(pid==null||!w) return;
+  const raw=String(el.value).trim().replace(',','.');
+  if(raw==='') delete RATES[rateKey(pid,w)]; else { const n=Number(raw); if(Number.isFinite(n)&&n>=0) RATES[rateKey(pid,w)]=n; }
+  try{ localStorage.setItem('ba_rates_'+ENTITY,JSON.stringify(RATES)); }catch(e){}
+  renderLT();
+}
+// заявка недели (в коробках): текущая неделя — расчёт, прошлые недели месяца — сохранённые заявки
+const weekBoxes=(p,w)=>{ if(w===WEEK) return calcOf(p); const o=MONTH_W[p.product_id]; return (o&&o[w])||0; };
+const supWeekForW=w=>addD(w,-7);                       // поставка недели W — заявка недели W−7 (решение владельца)
+const CELLS_W=()=>[0,7,14].map(k=>addD(keyOfMonday(new Date()),k));   // ячейки: текущая календарная неделя и две следующие
+// хватит ли запаса на неделе W при ручном темпе: остаток + приходы (заявки недель ≤ W−7) − продажи до W (по ручным темпам)
+// светофор: 🔴 хватает меньше 7 дн (обнулимся внутри недели), 🟡 меньше 7 дн + запас, 🟢 хватает с запасом
+const WK_DAYS=7;
+function weekState(p,W,R){
+  if(!(R>0)) return null;
+  const box=Number(p.box_qty)||0;
+  // запас (норма) — средневзвешенный по кластерам товара (в расчёте он разный), вес — спрос кластера
+  const cl=p.rows.filter(r=>r.ads>0&&WLT[r.c]&&!r.blocked&&!r.inactive), wsum=S(cl,r=>r.ads)||1;
+  if(!cl.length) return null;
+  const cvg=S(cl,r=>cov(WLT[r.c])*r.ads)/wsum, tgt=S(cl,r=>(Number(WLT[r.c].target_days)||0)*r.ads)/wsum;
+  let stock=S(p.rows,r=>(r.av||0)+(r.tr||0));          // остаток Ozon + в пути, шт
+  CELLS_W().forEach(w=>{ if(w>=W) return;
+    stock+=weekBoxes(p,supWeekForW(w))*box;            // поставка недели w (заявка w−7) пришла
+    stock-=rateOf(p,w,S(p.rows,r=>r.ads))*7; });       // продажи до недели W по ручным темпам
+  const cover=(stock+weekBoxes(p,supWeekForW(W))*box)/R;
+  const norm=WK_DAYS+tgt;
+  return {cover,cvg,tgt,stock,week:WK_DAYS,surplus:cover-WK_DAYS,need:norm,best:norm-cover};
+}
 function hintCell(p){
-  return [['План',wkPlanRate(p)],['Факт',(BEST[p.product_id]?.all?.[BEST_W[4]]||0)/7]].map(([lbl,rate])=>{
+  ratesLoad();
+  const box=Number(p.box_qty)||0, def=((BEST[p.product_id]?.all?.[BEST_W[4]])||0)/7;   // стартовый темп — последняя закрытая неделя (решение владельца 21.12.2026)
+  return CELLS_W().map(w=>{
+    const R=rateOf(p,w,def), st=weekState(p,w,R), sw=supWeekForW(w), sb=weekBoxes(p,sw);
+    const supLbl= sw===WEEK?`наша заявка (${ddmm(sw)})`:(sw>WEEK?'заявка ещё не создана':(sb?`заявка ${ddmm(sw)}`:'нет заявки'));
+    const lit=!st?'g':(st.surplus<0?'r':st.best>0?'y':'g');
     const r=f=>nf.format(Math.round(f*10)/10);
-    if(!(rate>0)) return `<div class="hr"><span class="hrl">${lbl}</span><span class="mute">${lbl==='План'?'план не задан':'продаж не было'}</span></div>`;
-    const h=demandHint(p,rate);
-    if(!h) return `<div class="hr"><span class="hrl">${lbl} ${r(rate)}/дн</span><span class="mute">нет кластеров</span></div>`;
-    // светофор (21.12.2026, просьбы владельца): горит столько точек, сколько списков в подсказке — есть и обнуления, и недобор → две точки.
-    // Текста-счётчика в строке нет (просьба владельца 21.12.2026) — числа кластеров только в подсказке при наведении
-    const lit=(h.zero.length?'r':'')+(h.less.length?'y':'')+(!h.zero.length&&!h.less.length?'g':'');
-    const ti=HINT_TIPS.push(hintTip(lbl,r(rate),h))-1;
-    const dots=['g','y','r'].map(k=>`<i class="${k}${lit.includes(k)?' on':''}"></i>`).join('');
-    return `<div class="hr"><span class="hrl">${lbl} ${r(rate)}/дн</span><span class="hchip" data-ti="${ti}"><span class="tl">${dots}</span></span></div>`;
+    const ti=HINT_TIPS.push({h:`Неделя ${ddmm(w)} · ручной темп ${r(R)} шт/дн`, rows: st?[
+      [`Поставка: заявка недели ${ddmm(sw)}`, sb?`${nf.format(sb)} кор. = ${nf.format(sb*box)} шт`:'нет'],
+      ['Остаток Ozon + в пути', nf.format(Math.round(st.stock))+' шт'],
+      ['Хватит при этом темпе', r(st.cover)+' дн','G'], null,
+      ['На неделю нужно', st.week+' дн'],
+      ['  запас (норма)', r(st.tgt)+' дн'],
+      ['  итого', r(st.need)+' дн','G'], null,
+      st.surplus<0?['Итог',`не хватает ${r(-st.surplus)} дн на саму неделю`,'r']:(st.best>0?['Итог',`на неделю хватит, до нормы не хватает ${r(st.best)} дн`,'y']:['Итог',`запас ${r(-st.best)} дн сверх нормы`,'g'])
+    ]:[['Нет сроков']], m:`Срок поставки товара ≈ ${r(st?st.cvg:0)} дн (средневзвешенно по кластерам). Пока только показ: расчёт заказа не меняется`})-1;
+    const dots=['g','y','r'].map(k=>`<i class="${k}${lit===k?' on':''}"></i>`).join('');
+    return `<div class="hr"><span class="hrl">${ddmm(w)}</span>`
+      +`<input class="hrate" type="number" min="0" step="1" value="${Math.round(R*10)/10}" data-pid="${p.product_id}" data-w="${w}" title="Ручной темп на эту неделю, шт/дн" onchange="setRate(this)" onkeydown="if(event.key==='Enter')this.blur()">`
+      +`<span class="hchip" data-ti="${ti}"><span class="tl">${dots}</span></span>`
+      +`<span class="mute hsup" data-ti="${ti}">${esc(supLbl)}${sb?`: ${nf.format(sb)} кор.`:''}</span></div>`;
   }).join('');
 }
 function renderLT(){
@@ -894,7 +942,7 @@ function renderLT(){
     const HP=BT_MODE==='prod';   // 21.12.2026: подсказка по спросу — только в виде «Товары» (решение владельца)
     h+=`<div class="boost">${HAS_BOOST?'':'<div class="hint bad">Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql — до него ползунки не сохраняются</div>'}`
       +`<div class="bmode"><button class="btn2 ${BT_MODE==='grp'?'on':''}" onclick="btMode('grp')">Группы</button><button class="btn2 ${BT_MODE==='prod'?'on':''}" onclick="btMode('prod')">Товары</button><input id="btq" placeholder="Поиск по артикулу / названию" value="${esc(BT_Q)}" oninput="btSearch(this.value)"></div>`
-      +`<table class="bt"><colgroup><col style="width:${HP?'28%':'40%'}">${HP?'<col style="width:21%">':''}<col style="width:${HP?'36%':'45%'}"><col style="width:15%"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th>${HP?'<th>Спрос: план / факт — хватит ли до прихода + запас</th>':''}<th>Корректировка спроса, %</th><th>Коробов</th></tr>`
+      +`<table class="bt"><colgroup><col style="width:${HP?'22%':'40%'}">${HP?'<col style="width:31%">':''}<col style="width:${HP?'32%':'45%'}"><col style="width:15%"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th>${HP?'<th>Спрос по неделям: ручной темп, поставка и хватит ли</th>':''}<th>Корректировка спроса, %</th><th>Коробов</th></tr>`
       +pg.map(it=>{ const k=it.key.replace(/'/g,'&#39;').replace(/"/g,'&quot;');
         return `<tr><td title="${it.title}">${it.offer?`<span class="rnp-link" title="Рука на пульсе — открыть" onclick="openRnp(event,'${String(it.offer).replace(/'/g,'&#39;').replace(/"/g,'&quot;')}')">${it.name}</span>`:it.name}${it.note||''}</td>${HP?`<td class="hintCell">${it.hint||''}</td>`:''}<td><span class="bsl"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v-5})">−</button><input type="range" min="-100" max="100" step="5" value="${it.v}" ${bEd?'':'disabled'} oninput="this.parentNode.querySelector('b').textContent=(this.value>0?'+':'')+this.value+'%'" onchange="setBoost('${k}',this.value)"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v+5})">+</button><b>${it.v>0?'+':''}${it.v}%</b></span></td><td>${nf.format(it.box)}</td></tr>`; }).join('')
       +(items.length>LT_PER?Array.from({length:LT_PER-pg.length},()=>`<tr class="pad"><td colspan="${HP?4:3}"></td></tr>`).join(''):'')
@@ -931,7 +979,7 @@ function renderLT(){
   }
   document.getElementById('lt').innerHTML=h;
   // 21.12.2026: подсказки к вердиктам спроса — общий .ptip страницы (появляется с анимацией); при перерисовке старая прячется
-  { const tp=document.querySelector('.ptip.on'); if(tp) tp.classList.remove('on'); ptipOn(document.getElementById('lt'),'td.hintCell .hchip',el=>HINT_TIPS[+el.dataset.ti]); }
+  { const tp=document.querySelector('.ptip.on'); if(tp) tp.classList.remove('on'); ptipOn(document.getElementById('lt'),'td.hintCell .hchip,td.hintCell .hsup',el=>HINT_TIPS[+el.dataset.ti]); }
 }
 function xSearch(q){
   const el=document.getElementById('xres'); q=String(q||'').trim().toLowerCase();
