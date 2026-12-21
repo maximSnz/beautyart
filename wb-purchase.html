@@ -165,18 +165,32 @@
  .rnp-link:hover{color:#E33D78}
  .rnppanel{width:min(1560px,100%)}
  #rnpFrame{width:100%;height:72vh;border:0;border-radius:12px;background:#fff;display:block}
- /* 21.12.2026: окно «Корректировка потребности месяца» WB (как на Ozon) */
- #corrBody{max-height:60vh;overflow:auto}
- .corrHead{font-size:.95em;color:#544273;margin:10px 0 4px}
+ /* 21.12.2026: окно «Корректировка потребности месяца» WB — как на Ozon (дерево, две таблицы, перетаскивание) */
+ .corrpanel{width:min(1560px,100%)}
+ .corrWrap{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+ .corrCol{min-width:0;display:flex;flex-direction:column;border-radius:10px;transition:background .15s}
+ .corrCol.dropOn{background:rgba(227,61,120,.06);outline:2px dashed #E33D78;outline-offset:4px}
+ .corrHead{font-size:1.02em;color:#544273;margin:0 0 6px}
  .corrHead.stop{color:#E33D78}
- table.corrw{border-collapse:collapse;width:100%;font-size:.86em}
- table.corrw th{font-weight:normal;color:#544273;background:rgba(120,166,199,.1);padding:6px 8px;text-align:left;border-bottom:1px dashed #cbd5e1;position:sticky;top:0}
- table.corrw td{padding:4px 8px;border-bottom:1px dashed rgba(84,66,115,.12)}
- table.corrw td.n{text-align:right;white-space:nowrap}
- table.corrw td.n.bad{color:#E33D78}table.corrw td.n.ok{color:#22c55e}
- table.corrw tr.tot td{border-top:1px solid rgba(84,66,115,.2)}
- table.corrw input.corrFix{width:64px;padding:2px 4px;border:1px solid rgba(84,66,115,.25);border-radius:6px;text-align:right;font-family:inherit;font-size:1em}
- table.corrw input.corrFix.fixed{border-color:#E33D78;background:#fdf2f7}
+ .corrEmpty{padding:18px;text-align:center;border:1px dashed #cbd5e1;border-radius:10px}
+ .corrScroll{overflow:auto;max-height:min(62vh,600px);border-radius:10px}
+ table.corr{border-collapse:collapse;width:100%;font-size:.9em}
+ table.corr th{font-weight:normal;color:#544273;background:rgba(120,166,199,.12);padding:8px 10px;text-align:center;border-bottom:1px dashed #cbd5e1}
+ table.corr th:first-child,table.corr td:first-child{text-align:left}
+ table.corr td{padding:6px 10px;border-bottom:1px dashed rgba(84,66,115,.12);text-align:center}
+ table.corr tr:hover td{background:#fdf2f7}
+ table.corr td.bad{color:#E33D78}
+ table.corr td.ok{color:#4ade80}
+ table.corr tr.grp{cursor:pointer}
+ table.corr tr.grp td{background:rgba(120,166,199,.08);font-weight:600}
+ table.corr tr.grp:hover td{background:rgba(120,166,199,.14)}
+ table.corr thead th{position:sticky;top:0;z-index:1;background:#eff4f8}
+ table.corr tr.item{cursor:grab}
+ table.corr tr.item.dragging{opacity:.4}
+ .corrFix{width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:6px;padding:2px 4px;text-align:center;font:inherit;color:#1C0D2E}
+ .corrFix.fixed{background:#fdf2f7;border-color:#E33D78;color:#E33D78}
+ .movedMark{color:#E33D78;cursor:help}
+ .corract{display:flex;align-items:center;gap:8px;margin-top:14px}
  .fpop{position:absolute;top:44px;left:0;z-index:50;background:#fff;border-radius:12px;box-shadow:0 12px 32px rgba(28,13,46,.22);padding:12px 14px;min-width:240px;opacity:0;transform:translateY(-6px);pointer-events:none;transition:opacity .16s,transform .16s}
  .fpop.on{opacity:1;transform:none;pointer-events:auto}.fpop .fl{font-size:.82em;color:#94a3b8;margin:2px 0 6px}.fpop .fl+*{margin-bottom:10px}.fseg{display:flex;gap:6px}
  .fpop .btn2{transition:transform .2s,border-color .2s,box-shadow .2s,color .2s}.fpop .btn2:hover{transform:translateY(-2px);box-shadow:0 6px 14px rgba(227,61,120,.2)}
@@ -362,7 +376,7 @@
       <div class="spanel" role="dialog" aria-label="Корректировка потребности месяца">
         <div class="shead"><div><div class="stitle">📋 Корректировка потребности месяца</div><div class="ssub" id="corrSub"></div></div><button class="sx" onclick="closeCorr()" title="Закрыть (Esc)">✕</button></div>
         <div class="sbody"><div id="corrBody"></div>
-          <div class="sfoot" style="border:0;padding:10px 0 0"><span class="mute" style="flex:1;font-size:.85em">Отправка — «Сохранить и отправить» (заявка уходит закупщику)</span><button class="btn2" onclick="exportCorr()">⬇ Excel</button><button class="btn2" id="corrSaveBtn" onclick="corrSave()">Сохранить</button></div>
+          <div class="corract"><button class="btn2" id="corrResetBtn" onclick="corrReset()">↺ Вернуть по фильтру</button><span style="flex:1"></span><button class="btn2" onclick="exportCorr()">⬇ Excel</button><button class="btn2" id="corrSaveBtn" onclick="corrSave()">Сохранить</button></div>
         </div>
       </div>
     </div>
@@ -1042,8 +1056,16 @@ function openRnp(ev,chrt){
 function closeRnp(){ const m=document.getElementById('rnpModal'); if(m&&m.parentNode) m.parentNode.removeChild(m); }
 
 // ===== «Корректировка потребности месяца» WB (21.12.2026, как на Ozon; строки — размеры, склад один — «Россия») =====
-let CORR=[],CORR_STOP=[],CORR_FIX={},CORR_MONTH=null,CORR_RO=false,CORR_SAVE=false,WB_COST={},WB_MAR={},CORR_LOADED=false;
-const corrFixKey=m=>'ba_corr_fix_wb_'+m, CORR_MAR_MIN=7;
+// Прогноз — гибридный спрос (прошедшие дни по факту заказов WB, будущие — по смеси трёх недель 50/30/20);
+// в список попадают размеры, где прогноз расходится с согласованной потребностью больше 10%; сверхплан (разница > 0)
+// с маржинальностью единицы ниже 7% уходит в «на торможение». Единица маржинальности: перчатки — семейство (модель + цвет), иначе размер.
+// В базу не пишем: ручная «Разница, кор.» — по месяцу в localStorage; ручное перетаскивание — до смены месяца.
+const GLV_COLORS=new Set(['BLK','BLU','PNK','GRY','YLW','PUR','CLR','WHT','GRN','RED','ORG','BRN','BEG']);
+function gloveFamily(offer){const s=String(offer).split('-');if(s[0]!=='GLV')return null;
+  for(let i=2;i<s.length;i++)if(GLV_COLORS.has(s[i])){const e=/^\d+$/.test(s[i+1]||'')?i+1:i;return e>i||e<s.length-1?s.slice(0,e+1).join('-'):null;}return null;}
+const CORR_MAR_MIN=7, CORR_OPEN=new Set();
+const corrFixKey=m=>'ba_corr_fix_wb_'+m;
+let CORR=[],CORR_STOP=[],CORR_ALL=[],CORR_FIX={},CORR_MOVE={},CORR_MONTH=null,CORR_RO=false,CORR_SAVE=false,CORR_UNITS={},WB_COST={},WB_WK={},CORR_LOADED=false,CORR_KEYS=[],DRAG=null;
 async function corrLoad(){
   if(CORR_LOADED) return;
   const [pr,cf]=await Promise.all([
@@ -1053,40 +1075,134 @@ async function corrLoad(){
   WB_COST={}; pr.forEach(x=>{ if(Number(x.cost)>0) WB_COST[x.chrt_id]=Number(x.cost); });   // порядок по created_at — остаётся последняя цена
   const wks=[BEST_W[4],BEST_W[3],BEST_W[2]], by={};
   cf.forEach(x=>{ const w=keyOfMonday(parseISO(x.day)); if(wks.indexOf(w)<0) return; const o=by[x.chrt_id]=by[x.chrt_id]||{}, s=o[w]=o[w]||{mar:0,revn:0,qty:0}; s.mar+=Number(x.mar)||0; s.revn+=Number(x.retail)||0; s.qty+=Number(x.qty)||0; });
-  WB_MAR={};
+  WB_WK={};
   Object.entries(by).forEach(([id,o])=>{ let mar=0,revn=0,qty=0,ok=false;
     AUTO_W.forEach((w,i)=>{ const s=o[BEST_W[4-i]]; if(s&&(s.revn>0||s.qty>0)){ mar+=w*s.mar; revn+=w*s.revn; qty+=w*s.qty; ok=true; } });
-    if(ok) WB_MAR[id]={mar,revn,qty}; });
+    if(ok) WB_WK[id]={mar,revn,qty}; });
   CORR_LOADED=true;
 }
-// прогноз потребности — гибридный спрос (прошедшие дни по факту заказов WB, будущие — по смеси трёх недель 50/30/20), как на Ozon
+// единицы маржинальности: перчатки — семейство (модель + цвет, все размеры), остальное — сам размер
+function corrUnitsWB(){
+  const U={};
+  PROD.forEach(p=>{ const wk=WB_WK[p.chrt_id]; if(!wk) return; const key=gloveFamily(corrOffer(p))||('p:'+p.chrt_id);
+    const u=U[key]||(U[key]={mar:0,revn:0,qty:0}); u.mar+=wk.mar; u.revn+=wk.revn; u.qty+=wk.qty; });
+  return U;
+}
+const corrOffer=p=>String(p&&p.vendor_code||'')+(p&&p.tech_size&&p.tech_size!=='0'?'-'+p.tech_size:'');
 async function correctionModelWB(){
-  CORR=[]; CORR_STOP=[];
+  CORR_ALL=[]; CORR=[];
   await corrLoad();
   const month=monthOfWeek(WEEK);
-  // «Разница, кор.» — ручной ввод, по месяцу в localStorage (в базу не пишем)
-  if(CORR_MONTH!==month){ CORR_MONTH=month; try{ CORR_FIX=JSON.parse(localStorage.getItem(corrFixKey(month))||'{}')||{}; }catch(e){ CORR_FIX={}; } }
-  const cut=addD(localISO(new Date()),-1);
-  const hyb={cut,actual:(id,d)=>(SALESD[id]?SALESD[id][d]:0)||0,factAvg:id=>weekQ(BEST[id],'auto')/7};
+  if(CORR_MONTH!==month){ CORR_MOVE={}; try{ CORR_FIX=JSON.parse(localStorage.getItem(corrFixKey(month))||'{}')||{}; }catch(e){ CORR_FIX={}; } CORR_MONTH=month; }
+  const cut=addD(localISO(new Date()),-1), hyb={cut,actual:(id,d)=>(SALESD[id]?SALESD[id][d]:0)||0,factAvg:id=>weekQ(BEST[id],'auto')/7};
   const ctx=await needLoadWB(SUPABASE_URL,HD,month), set=needSettings(ctx.monthsDb,month,ctx.seedLt);
   set.turn=ctx.monthsDb[month]?.turnover_days;
   const model=needBuild({...ctx,set,cost:{},hyb});
-  const rows=[];
+  CORR_UNITS=corrUnitsWB();
   model.forEach(mp=>{ if(mp.nobox) return;
     const was=NEEDS[mp.product_id]; if(was==null) return;
-    const became=mp.calc||0;
-    const dev=was>0?Math.abs(became-was)/was:(became>0?Infinity:0);
+    const became=mp.calc||0, dev=was>0?Math.abs(became-was)/was:(became>0?Infinity:0);
     if(!(dev>0.10)) return;                                            // прогноз расходится с согласованной больше 10%
     const pr=PROD.find(p=>p.chrt_id===mp.product_id), box=Number(pr&&pr.box_qty)||0, cost=WB_COST[mp.product_id];
-    const m=WB_MAR[mp.product_id], pct=m&&m.revn>0?m.mar/m.revn*100:null, marUnit=m&&m.qty>0?m.mar/m.qty:null;
-    const fx=CORR_FIX[String(mp.product_id)], fix=Number.isFinite(fx)?fx:null, eff=fix!=null?fix:became-was;
-    rows.push({pid:mp.product_id,art:art(pr||{chrt_id:mp.product_id}),grp:(pr&&pr.grp)||'',was,became,diff:became-was,eff,fix,
-      box,rub:cost==null||!box?null:eff*box*cost,mar:marUnit==null?null:eff*box*marUnit,devPerUnit:marUnit,pct});
+    const uk=gloveFamily(corrOffer(pr))||('p:'+mp.product_id), u=CORR_UNITS[uk];
+    const pct=u&&u.revn>0?u.mar/u.revn*100:null, marBox=u&&u.qty>0?u.mar/u.qty*box:null;
+    const c={pid:mp.product_id,art:art(pr||{chrt_id:mp.product_id}),offer:corrOffer(pr),grp:(pr&&pr.grp)||'Без группы',uk,was,became,diff:became-was,boxR:cost==null||!box?null:cost*box,marBox,pct};
+    c.base=(c.diff>0&&c.pct!=null&&c.pct<CORR_MAR_MIN)?'stop':'keep';
+    CORR_ALL.push(c);
   });
-  const bad=c=>c.diff>0&&c.pct!=null&&c.pct<CORR_MAR_MIN;   // сверхплан в низкомаржинальные — «на торможение»
-  const srt=(a,b)=>b.diff-a.diff||a.art.localeCompare(b.art);
-  CORR=rows.filter(c=>!bad(c)).sort(srt); CORR_STOP=rows.filter(bad).sort(srt);
+  corrApply();
   return CORR;
+}
+// раскладка по спискам и деньги — быстрая (без запросов): при перетаскивании и вводе «Разницы»
+function corrApply(){
+  const srt=(a,b)=>b.diff-a.diff||a.art.localeCompare(b.art);
+  CORR_ALL.forEach(c=>{ c.list=CORR_MOVE[String(c.pid)]||c.base; c.moved=c.list!==c.base;
+    const fx=CORR_FIX[String(c.pid)]; c.fix=Number.isFinite(fx)?fx:null; c.eff=c.fix!=null?c.fix:c.diff;
+    c.rub=c.boxR==null?null:c.eff*c.boxR; c.mar=c.marBox==null?null:c.eff*c.marBox; });
+  CORR=CORR_ALL.filter(c=>c.list==='keep').sort(srt); CORR_STOP=CORR_ALL.filter(c=>c.list==='stop').sort(srt);
+}
+function corrToggleNode(i){ const k=CORR_KEYS[i]; if(k==null) return; CORR_OPEN.has(k)?CORR_OPEN.delete(k):CORR_OPEN.add(k); renderCorr(); }
+function corrReset(){ CORR_MOVE={}; corrApply(); renderCorr(); }
+function corrNodePct(items){ const ks=[...new Set(items.map(c=>c.uk))]; let m=0,v=0; ks.forEach(k=>{ const u=CORR_UNITS[k]; if(u){ m+=u.mar; v+=u.revn; } }); return v>0?m/v*100:null; }
+const sumF=(items,f)=>{ const k=items.filter(c=>c[f]!=null); return k.length?S(k,c=>c[f]):null; };
+const rubCell=r=>`<td class="n ${r==null?'':r>0?'bad':'ok'}">${r==null?'—':(r>0?'+':'')+rub.format(r)}</td>`;
+const marCell=r=>`<td class="n ${r==null?'':r>0?'ok':'bad'}">${r==null?'—':(r>0?'+':'')+rub.format(r)}</td>`;
+const pctCell=p=>`<td class="n ${p!=null&&p<CORR_MAR_MIN?'bad':''}">${p==null?'—':nf.format(p)+'%'}</td>`;
+const corrMoveMark=c=>c&&c.moved?` <span class="movedMark" title="Перемещено вручную — перетащите обратно">↔</span>`:'';
+// дерево: группа → семейство перчаток (от 2 размеров) → размер; узлы — по убыванию |разницы|
+function corrTreeWB(list,pfx){
+  const abs=n=>S(n.items,c=>Math.abs(c.diff)), mk=(key,label,items,kids)=>({key,label,items,kids}), leaf=c=>mk(pfx+'p:'+c.pid,c.art,[c],null);
+  const cats=new Map();
+  list.forEach(c=>{ const g=c.grp||'Без группы'; if(!cats.has(g))cats.set(g,[]); cats.get(g).push(c); });
+  const out=[];
+  cats.forEach((items,cat)=>{
+    const fam=new Map(), flat=[];
+    items.forEach(c=>{ const f=gloveFamily(c.offer); if(!f){flat.push(c);return;} if(!fam.has(f))fam.set(f,[]); fam.get(f).push(c); });
+    const kids=flat.map(leaf);
+    fam.forEach((fm,f)=>{ if(fm.length<2){ kids.push(leaf(fm[0])); return; }
+      kids.push(mk(pfx+'f:'+f,`${f} · ${fm.length} разм.`,fm,fm.slice().sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)||a.art.localeCompare(b.art)).map(leaf))); });
+    kids.sort((a,b)=>abs(b)-abs(a)||a.label.localeCompare(b.label,'ru'));
+    out.push(mk(pfx+'c:'+cat,cat,items,kids));
+  });
+  return out.sort((a,b)=>abs(b)-abs(a)||a.label.localeCompare(b.label,'ru'));
+}
+function corrNodeWB(n,dp){
+  const gi=CORR_KEYS.push(n.key)-1, lf=!n.kids, c=lf?n.items[0]:null, ed=!CORR_RO;
+  const w=S(n.items,c=>c.was), b=S(n.items,c=>c.became), e=S(n.items,x=>x.eff), cls=e>0?'bad':e<0?'ok':'';
+  const on=lf||CORR_OPEN.has(n.key);
+  const diffCell=(lf&&ed)
+    ? `<td class="n"><input class="corrFix${c.fix!=null?' fixed':''}" type="number" step="1" value="${c.eff}" data-pid="${c.pid}" title="Ручной ввод: зафиксированное решение; по умолчанию прогноз − согласовано: ${(c.diff>0?'+':'')+nf.format(c.diff)}" onchange="corrFix(this)" onkeydown="if(event.key==='Enter')this.blur()"></td>`
+    : `<td class="n ${cls}">${(e>0?'+':'')+nf.format(e)}</td>`;
+  return `<tr class="${lf?'item':'grp'}${c&&c.moved?' moved':''}"${lf?(ed?` draggable="true" data-pid="${c.pid}"`:` data-pid="${c.pid}"`):` onclick="corrToggleNode(${gi})"`} title="${lf?(ed?'Перетащите в другую таблицу':'Строка корректировки'):'Щелчок — раскрыть / свернуть'}">`
+    +`<td style="padding-left:${3+dp*16}px">${lf?'':(on?'▾ ':'▸ ')}${esc(n.label)}${corrMoveMark(c)}${lf?'':` <span class="mute">(${n.items.length})</span>`}</td>`
+    +`<td class="n">${nf.format(w)} / ${nf.format(b)}</td>${diffCell}${rubCell(sumF(n.items,'rub'))}${marCell(sumF(n.items,'mar'))}${pctCell(corrNodePct(n.items))}</tr>`
+    +(on&&n.kids?n.kids.map(k=>corrNodeWB(k,dp+1)).join(''):'');
+}
+function corrTableWB(list,pfx,dl){
+  const rows=corrTreeWB(list,pfx).map(n=>corrNodeWB(n,0)).join('');
+  return `<table class="corr" data-list="${dl}"><colgroup><col style="width:26%"><col style="width:22%"><col style="width:14%"><col style="width:13%"><col style="width:13%"><col style="width:12%"></colgroup>`
+    +`<thead><tr><th>Группа / семейство / размер</th><th class="n">Согласовано / прогноз, кор.</th><th class="n">Разница, кор.</th><th class="n">Разница, ₽</th><th class="n">Маржа, ₽</th><th class="n">Маржинальность, %</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function renderCorr(){
+  const b=document.getElementById('corrBody'); if(!b) return;
+  if(!CORR.length&&!CORR_STOP.length){ b.innerHTML='<div class="mute">Нет позиций для корректировки.</div>'; return; }
+  CORR_KEYS=[];
+  const nm=Object.keys(CORR_MOVE).length, ed=!CORR_RO;
+  const rb=document.getElementById('corrResetBtn'); if(rb){ rb.style.display=(ed&&nm)?'':'none'; rb.textContent=`↺ Вернуть по фильтру (${nm})`; }
+  const sv=document.getElementById('corrSaveBtn'); if(sv){ sv.textContent=CORR_SAVE?'Сохранить и отправить':'Сохранить'; sv.style.display=(ed&&CORR_SAVE)?'':'none'; }
+  const col=(dl,head,list,pfx)=>`<div class="corrCol" data-list="${dl}"><div class="corrHead${dl==='stop'?' stop':''}">${head}</div>${list.length?`<div class="corrScroll">${corrTableWB(list,pfx,dl)}</div>`:'<div class="mute corrEmpty">Пусто — перетащите размеры сюда</div>'}</div>`;
+  b.innerHTML='<div class="corrWrap">'+col('keep',`📋 Корректировка потребности (${CORR.length})`,CORR,'')+col('stop',`🚫 На торможение (${CORR_STOP.length})`,CORR_STOP,'s:')+'</div>';
+  corrBindDnd();
+}
+function corrMove(pid,target){
+  if(CORR_RO) return;
+  const c=CORR_ALL.find(x=>String(x.pid)===String(pid)); if(!c||(target!=='keep'&&target!=='stop')) return;
+  if(target===c.base) delete CORR_MOVE[String(c.pid)]; else CORR_MOVE[String(c.pid)]=target;   // вернули к фильтру — снимаем отметку
+  corrApply(); renderCorr();
+}
+function corrBindDnd(){
+  const box=document.getElementById('corrBody'); if(!box||box._dnd) return; box._dnd=1;
+  box.addEventListener('dragstart',e=>{ if(e.target.closest('input')) return; const tr=e.target.closest('tr[data-pid]'); if(!tr) return; DRAG=tr.dataset.pid; tr.classList.add('dragging'); try{e.dataTransfer.setData('text/plain',DRAG);e.dataTransfer.effectAllowed='move';}catch(_){} });
+  box.addEventListener('dragend',()=>{ DRAG=null; box.querySelectorAll('tr.dragging').forEach(r=>r.classList.remove('dragging')); box.querySelectorAll('.corrCol.dropOn').forEach(t=>t.classList.remove('dropOn')); });
+  box.addEventListener('dragover',e=>{ const col=e.target.closest('.corrCol'); if(!col||DRAG==null) return; e.preventDefault(); try{e.dataTransfer.dropEffect='move';}catch(_){} box.querySelectorAll('.corrCol').forEach(t=>t.classList.toggle('dropOn',t===col)); });
+  box.addEventListener('dragleave',e=>{ const col=e.target.closest('.corrCol'); if(col&&!col.contains(e.relatedTarget)) col.classList.remove('dropOn'); });
+  box.addEventListener('drop',e=>{ const col=e.target.closest('.corrCol'); if(!col||DRAG==null) return; e.preventDefault(); const pid=DRAG; DRAG=null; corrMove(pid,col.dataset.list); });
+}
+function corrFix(el){
+  if(CORR_RO) return;
+  const pid=el&&el.dataset?el.dataset.pid:null; if(pid==null) return;
+  const raw=String(el.value).trim();
+  if(raw==='') delete CORR_FIX[pid]; else { const n=Math.round(Number(raw.replace(',','.'))); if(Number.isFinite(n)) CORR_FIX[pid]=n; }
+  try{ localStorage.setItem(corrFixKey(CORR_MONTH||monthOfWeek(WEEK)),JSON.stringify(CORR_FIX)); }catch(e){}
+  corrApply(); renderCorr();
+}
+function exportCorr(){
+  if(!window.XLSX){ document.getElementById('err').textContent='Не загрузилась библиотека Excel — обновите страницу'; return; }
+  if(!CORR.length) return;
+  const ws=XLSX.utils.aoa_to_sheet([['Артикул-размер','Группа','Согласовано','Прогноз','Разница, кор.','Разница, ₽','Маржа, ₽','Маржинальность, %'],
+    ...CORR.map(c=>[c.art,c.grp,c.was,c.became,c.eff,c.rub==null?'':Math.round(c.rub),c.mar==null?'':Math.round(c.mar),c.pct==null?'':Math.round(c.pct*10)/10])]);
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Корректировка');
+  XLSX.writeFile(wb,`Корректировка_потребности_WB_${monthOfWeek(WEEK)}.xlsx`);
 }
 function closeCorr(){ CORR_SAVE=false; document.getElementById('corrModal').classList.remove('on'); }
 async function openCorr(ro){
@@ -1098,49 +1214,7 @@ async function openCorr(ro){
   renderCorr();
   document.getElementById('corrSub').textContent=(CORR.length||CORR_STOP.length)?`${monthOfWeek(WEEK)} · ${CORR.length} поз.${CORR_STOP.length?` + ${CORR_STOP.length} на торможение`:''} · в коробах${CORR_RO?' · просмотр':''}`:'';
 }
-const sumF=(rows,f)=>{ const k=rows.filter(r=>r[f]!=null); return k.length?S(k,r=>r[f]):null; };
-const rubF=r=>`<td class="n ${r==null?'':r>0?'bad':'ok'}">${r==null?'—':(r>0?'+':'')+rub.format(r)}</td>`;
-const marF=r=>`<td class="n ${r==null?'':r>0?'ok':'bad'}">${r==null?'—':(r>0?'+':'')+rub.format(r)}</td>`;
-const pctF=p=>`<td class="n ${p!=null&&p<CORR_MAR_MIN?'bad':''}">${p==null?'—':nf.format(p)+'%'}</td>`;
-function corrTable(rows,head,stop){
-  if(!rows.length) return `<div class="corrHead${stop?' stop':''}">${head}</div><div class="mute" style="padding:8px 4px">Пусто</div>`;
-  return `<div class="corrHead${stop?' stop':''}">${head}</div>
-    <table class="corrw"><thead><tr><th>Артикул-размер</th><th>Группа</th><th class="n">Согласовано</th><th class="n">Прогноз</th><th class="n">Разница, кор.</th><th class="n">Разница, ₽</th><th class="n">Маржа, ₽</th><th class="n">Маржинальность, %</th></tr></thead><tbody>`
-    +rows.map(c=>`<tr><td>${esc(c.art)}</td><td class="mute">${esc(c.grp)}</td><td class="n">${nf.format(c.was)}</td><td class="n">${nf.format(c.became)}</td>
-      <td class="n">${CORR_RO?nf.format(c.eff):`<input class="corrFix${c.fix!=null?' fixed':''}" type="number" step="1" value="${c.eff}" data-pid="${c.pid}" title="Ручной ввод; по умолчанию прогноз − согласовано (${(c.diff>0?'+':'')+nf.format(c.diff)}) — фиксируется по месяцу" onchange="corrFix(this)" onkeydown="if(event.key==='Enter')this.blur()">`}</td>
-      ${rubF(c.rub)}${marF(c.mar)}${pctF(c.pct)}</tr>`).join('')
-    +`<tr class="tot"><td>Итого ${rows.length}</td><td></td><td class="n">${nf.format(S(rows,r=>r.was))}</td><td class="n">${nf.format(S(rows,r=>r.became))}</td><td class="n">${nf.format(S(rows,r=>r.eff))}</td>${rubF(sumF(rows,'rub'))}${marF(sumF(rows,'mar'))}<td></td></tr></tbody></table>`;
-}
-function renderCorr(){
-  const b=document.getElementById('corrBody'); if(!b) return;
-  const sv=document.getElementById('corrSaveBtn'); if(sv){ sv.textContent=CORR_SAVE?'Сохранить и отправить':'Сохранить'; sv.style.display=(!CORR_RO&&CORR_SAVE)?'':'none'; }
-  b.innerHTML='<div class="corrWrap">'+corrTable(CORR,'📋 Корректировка потребности',false)+corrTable(CORR_STOP,'🚫 На торможение (сверхплан в низкомаржинальные)',true)+'</div>';
-}
-function corrFix(el){
-  if(CORR_RO) return;
-  const pid=el&&el.dataset?el.dataset.pid:null; if(pid==null) return;
-  const raw=String(el.value).trim();
-  if(raw==='') delete CORR_FIX[pid];
-  else { const n=Math.round(Number(raw.replace(',','.'))); if(Number.isFinite(n)) CORR_FIX[pid]=n; }
-  try{ localStorage.setItem(corrFixKey(CORR_MONTH||monthOfWeek(WEEK)),JSON.stringify(CORR_FIX)); }catch(e){}
-  const c=[...CORR,...CORR_STOP].find(x=>String(x.pid)===String(pid));
-  if(c){ const fx=CORR_FIX[pid]; c.fix=Number.isFinite(fx)?fx:null; c.eff=c.fix!=null?c.fix:c.diff;
-    c.rub=c.box&&WB_COST[c.pid]==null?null:c.eff*c.box*(WB_COST[c.pid]||0); c.mar=c.devPerUnit==null?null:c.eff*c.box*c.devPerUnit; }
-  renderCorr();
-}
-function exportCorr(){
-  if(!window.XLSX){ document.getElementById('err').textContent='Не загрузилась библиотека Excel — обновите страницу'; return; }
-  if(!CORR.length) return;
-  const ws=XLSX.utils.aoa_to_sheet([['Артикул-размер','Группа','Согласовано','Прогноз','Разница','Разница, ₽','Маржа, ₽','Маржинальность, %'],
-    ...CORR.map(c=>[c.art,c.grp,c.was,c.became,c.eff,c.rub==null?'':Math.round(c.rub),c.mar==null?'':Math.round(c.mar),c.pct==null?'':Math.round(c.pct*10)/10])]);
-  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Корректировка');
-  XLSX.writeFile(wb,`Корректировка_потребности_WB_${monthOfWeek(WEEK)}.xlsx`);
-}
-async function corrSave(){
-  if(CORR_RO) return;
-  if(!CORR_SAVE){ closeCorr(); return; }
-  closeCorr(); await doSend();   // «Сохранить и отправить» — та же отправка закупщику, что в меню стадии
-}
+async function corrSave(){ if(CORR_RO) return; if(!CORR_SAVE){ closeCorr(); return; } closeCorr(); await doSend(); }
 
 // ===== действия =====
 function shiftWeek(n){const w=addD(WEEK,n); if(w>MAXW) return; WEEK=w;loadWeek().catch(e=>document.getElementById('err').textContent='Ошибка: '+e.message);}
