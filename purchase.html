@@ -827,8 +827,9 @@ const dnM=x=>nf.format(Math.max(0.1,Math.round(x*10)/10));   // нехватка
 let HINT_TIPS=[];   // содержимое подсказок к вердиктам (индекс — в data-ti у чипа)
 // подсказка к вердикту (21.12.2026): оформление как у остальных подсказок страницы (.ptip) — появляется с анимацией; без пояснения «что такое труба»
 function hintTip(lbl,rate,h){
-  const MAXL=10, rows=[];
-  const add=(arr,fmt,cls)=>{ arr.slice(0,MAXL).forEach(x=>rows.push(['  '+x.c,fmt(x),cls])); if(arr.length>MAXL) rows.push([`  … и ещё ${arr.length-MAXL}`,'']); };
+  const rows=[];
+  // 21.12.2026 (просьба владельца): список кластеров выводится полностью, без сокращения «… и ещё N»
+  const add=(arr,fmt,cls)=>arr.forEach(x=>rows.push(['  '+x.c,fmt(x),cls]));
   if(h.zero.length){ rows.push([`🔴 не хватает до прихода заявки — ${h.zero.length} кл.`,'',null,true]); add(h.zero,x=>'−'+dnM(x.miss)+' дн','r'); }
   if(h.less.length){ rows.push([`🟠 запас меньше ${h.norm?dnD(h.norm)+' дн':'нормы'} — ${h.less.length} кл.`,'',null,true]); add(h.less,x=>dnD(x.days)+' дн','y'); }
   if(h.ok.length&&!h.zero.length&&!h.less.length){ rows.push([`🟢 запас не меньше ${h.norm?dnD(h.norm)+' дн':'нормы'} — ${h.ok.length} кл.`,'',null,true]); add(h.ok,x=>dnD(x.days)+' дн','g'); }
