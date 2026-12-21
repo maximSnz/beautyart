@@ -330,7 +330,7 @@
       <button class="wbtn" onclick="shiftWeek(-7)" title="Предыдущая неделя"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M8.5 1.5 3 6l5.5 4.5z" fill="currentColor"/></svg></button>
       <div class="wlbl" id="wlbl"></div>
       <button class="wbtn" id="nextW" onclick="shiftWeek(7)" title="Следующая неделя"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 1.5 9 6l-5.5 4.5z" fill="currentColor"/></svg></button>
-      <button class="wbtn" onclick="openSet()" title="Настройки расчёта">⚙️</button>
+      <button class="wbtn" id="setBtn" onclick="openSet()" title="Настройки расчёта">⚙️</button>
       <span style="flex:1"></span>
       <span id="actions"></span>
     </div>
@@ -715,6 +715,7 @@ function render(){
     return `<div class="${cls}" data-i="${i}" onclick="stepMenu(${i},this)" title="${esc(act||'Меню стадии')}">${i<stIdx?'✓ ':''}${s[1]}</div>`;
   }).join('');
   { const nw=document.getElementById('nextW'); if(nw) nw.disabled=WEEK>=MAXW; }   // 21.12.2026: дальше следующей недели не заглядываем
+  { const sb=document.getElementById('setBtn'); if(sb){ const has=!!WEEKS[WEEK]; sb.disabled=!has; sb.title=has?'Настройки расчёта':'Сначала создайте заявку (стадия «Заявка менеджера»)'; } }   // 21.12.2026: ⚙️ неактивна, пока заявка не создана (как на Ozon)
   document.getElementById('actions').innerHTML='';
   // над заявкой — только тревоги
   document.getElementById('meta').innerHTML=!BASE_LT?'<span class="bad">⚠️ Нет сроков WB (sql/2026-11-12_wb_lead_times.sql)</span>':'';
