@@ -872,41 +872,49 @@ function setRate(el){
 const weekBoxes=(p,w)=>{ if(w===WEEK) return calcOf(p); const o=MONTH_W[p.product_id]; return (o&&o[w])||0; };
 const supWeekForW=w=>addD(w,-7);                       // поставка недели W — заявка недели W−7 (решение владельца)
 const CELLS_W=()=>[0,7,14].map(k=>addD(keyOfMonday(new Date()),k));   // ячейки: текущая календарная неделя и две следующие
-// хватит ли запаса на неделе W при ручном темпе: остаток + приходы (заявки недель ≤ W−7) − продажи до W (по ручным темпам)
-// норма — как в расчёте: оборачиваемость в день поставки (запас 14 дн, неделя уже внутри); 🔴 — меньше 7 дн (обнулимся внутри недели)
+// поставка недели (коробов) по кластеру: наша заявка — расчёт, прошлые недели — из PREV (недели prev_weeks)
+const supBoxes=(p,r,w)=>{ const sw=supWeekForW(w);
+  if(sw===WEEK) return r.calc||0;
+  const v=PREV.get(sw+'|'+p.product_id+'|'+r.c); return v==null?0:v; };
+// хватит ли запаса на неделе W при ручном темпе — ПО КЛАСТЕРАМ: остаток + поставки (заявки недель ≤ W−7) − продажи до W
+// 🔴 хватает меньше 7 дн (обнулимся внутри недели), 🟡 меньше нормы (запас в день поставки, 14 дн), 🟢 в норме
 const WK_DAYS=7;
 function weekState(p,W,R){
   if(!(R>0)) return null;
-  const box=Number(p.box_qty)||0;
-  // запас (норма) — средневзвешенный по кластерам товара (в расчёте он разный), вес — спрос кластера
-  const cl=p.rows.filter(r=>r.ads>0&&WLT[r.c]&&!r.blocked&&!r.inactive), wsum=S(cl,r=>r.ads)||1;
-  if(!cl.length) return null;
-  const cvg=S(cl,r=>cov(WLT[r.c])*r.ads)/wsum, tgt=S(cl,r=>(Number(WLT[r.c].target_days)||0)*r.ads)/wsum;
-  let stock=S(p.rows,r=>(r.av||0)+(r.tr||0));          // остаток Ozon + в пути, шт
-  CELLS_W().forEach(w=>{ if(w>=W) return;
-    stock+=weekBoxes(p,supWeekForW(w))*box;            // поставка недели w (заявка w−7) пришла
-    stock-=rateOf(p,w,S(p.rows,r=>r.ads))*7; });       // продажи до недели W по ручным темпам
-  const cover=(stock+weekBoxes(p,supWeekForW(W))*box)/R;
-  const norm=tgt;                                      // 21.12.2026: норма — только запас (неделя уже включена в оборачиваемость)
-  return {cover,cvg,tgt,stock,week:WK_DAYS,surplus:cover-WK_DAYS,need:norm,best:norm-cover};
+  const box=Number(p.box_qty)||0, sumAds=S(p.rows,r=>r.ads)||1, cells=CELLS_W(), i=cells.indexOf(W);
+  const zero=[],less=[],ok=[]; let n=0;
+  p.rows.forEach(r=>{ const lt=WLT[r.c]; if(!(r.ads>0)||!lt||r.blocked||r.inactive) return;
+    const rc=R*r.ads/sumAds; if(!(rc>0)) return;
+    let stock=(r.av||0)+(r.tr||0);
+    cells.forEach((w,j)=>{ if(j>=i) return;
+      stock+=supBoxes(p,r,w)*box;                                        // поставка недели w пришла
+      stock-=rateOf(p,w,0)*7*(r.ads/sumAds); });                          // продажи до недели W (по ручным темпам)
+    stock+=supBoxes(p,r,W)*box;                                           // поставка этой недели
+    const cover=stock/rc, tgt=Number(lt.target_days)||0;
+    n++; const o={c:r.c,cover,tgt};
+    if(cover<WK_DAYS) zero.push({...o,miss:WK_DAYS-cover}); else if(cover<tgt) less.push({...o,miss:tgt-cover}); else ok.push({...o,over:cover-tgt});
+  });
+  if(!n) return null;
+  zero.sort((a,b)=>b.miss-a.miss); less.sort((a,b)=>b.miss-a.miss); ok.sort((a,b)=>a.over-b.over);
+  return {n,zero,less,ok,best:ok.length?ok[0].over:null};
 }
 function hintCell(p){
   ratesLoad();
   const box=Number(p.box_qty)||0, def=((BEST[p.product_id]?.all?.[BEST_W[4]])||0)/7;   // стартовый темп — последняя закрытая неделя (решение владельца 21.12.2026)
   return CELLS_W().map(w=>{
-    const R=rateOf(p,w,def), st=weekState(p,w,R), sw=supWeekForW(w), sb=weekBoxes(p,sw);
+    const R=rateOf(p,w,def), h=weekState(p,w,R), sw=supWeekForW(w), sb=weekBoxes(p,sw);
     const supLbl= sw===WEEK?`наша заявка (${ddmm(sw)})`:(sw>WEEK?'заявка ещё не создана':(sb?`заявка ${ddmm(sw)}`:'нет заявки'));
-    const lit=!st?'g':(st.surplus<0?'r':st.best>0?'y':'g');
+    const lit=!h?'g':(h.zero.length?'r':'')+(h.less.length?'y':'')+(!h.zero.length&&!h.less.length?'g':'');
     const r=f=>nf.format(Math.round(f*10)/10);
-    const ti=HINT_TIPS.push({h:`Неделя ${ddmm(w)} · ручной темп ${r(R)} шт/дн`, rows: st?[
-      [`Поставка: заявка недели ${ddmm(sw)}`, sb?`${nf.format(sb)} кор. = ${nf.format(sb*box)} шт`:'нет'],
-      ['Остаток Ozon + в пути', nf.format(Math.round(st.stock))+' шт'],
-      ['Хватит при этом темпе', r(st.cover)+' дн','G'], null,
-      ['Норма в день поставки (запас)', r(st.tgt)+' дн','G'],
-      ['  (неделя уже внутри оборачиваемости)',''], null,
-      st.surplus<0?['Итог',`не хватает ${r(-st.surplus)} дн на саму неделю`,'r']:(st.best>0?['Итог',`на неделю хватит, до нормы не хватает ${r(st.best)} дн`,'y']:['Итог',`запас ${r(-st.best)} дн сверх нормы`,'g'])
-    ]:[['Нет сроков']], m:`Срок поставки товара ≈ ${r(st?st.cvg:0)} дн (средневзвешенно по кластерам). Пока только показ: расчёт заказа не меняется`})-1;
-    const dots=['g','y','r'].map(k=>`<i class="${k}${lit===k?' on':''}"></i>`).join('');
+    // подсказка — списки кластеров (как в прежнем виде), плюс поставка этой недели
+    const rows=[['Поставка', sb?`${nf.format(sb)} кор. = ${nf.format(sb*box)} шт`:'нет'],null];
+    if(h){
+      if(h.zero.length) rows.push([`🔴 хватит меньше недели (${WK_DAYS} дн) — ${h.zero.length} кл.`,'',null,true], ...h.zero.map(o=>['  '+o.c, `−${r(o.miss)} дн`,'r']));
+      if(h.less.length) rows.push([`🟡 меньше нормы (запас ${r(h.less[0].tgt)} дн) — ${h.less.length} кл.`,'',null,true], ...h.less.map(o=>['  '+o.c, r(o.cover)+' дн','y']));
+      if(h.ok.length) rows.push([`🟢 хватает (≥ ${r(h.ok[0].tgt)} дн) — ${h.ok.length} кл.`,'',null,true], ...h.ok.map(o=>['  '+o.c, r(o.cover)+' дн','g']));
+    }
+    const ti=HINT_TIPS.push({h:`Неделя ${ddmm(w)} · ручной темп ${r(R)} шт/дн`, rows, m:'Пока только показ: расчёт заказа не меняется'})-1;
+    const dots=['g','y','r'].map(k=>`<i class="${k}${lit.includes(k)?' on':''}"></i>`).join('');
     return `<div class="hr"><span class="hrl">${ddmm(w)}</span>`
       +`<input class="hrate" type="number" min="0" step="1" value="${Math.round(R*10)/10}" data-pid="${p.product_id}" data-w="${w}" title="Ручной темп на эту неделю, шт/дн" onchange="setRate(this)" onkeydown="if(event.key==='Enter')this.blur()">`
       +`<span class="hchip" data-ti="${ti}"><span class="tl">${dots}</span></span>`
