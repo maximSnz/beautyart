@@ -258,6 +258,7 @@
  table.bt td.hintCell .hr{display:grid;grid-template-columns:42px 56px 34px 1fr;align-items:center;gap:7px;white-space:nowrap;margin:2px 0}
  table.bt td.hintCell .hrl{color:#94a3b8;font-variant-numeric:tabular-nums}
  table.bt td.hintCell .hrate{width:56px;padding:1px 4px;border:1px solid rgba(84,66,115,.25);border-radius:6px;text-align:right;font:inherit;font-size:1.05em;color:#1C0D2E;background:#fff}
+ table.bt td.hintCell .hrate.locked{background:#f4f5f8;color:#544273;cursor:default}
  table.bt td.hintCell .hsup{overflow:hidden;text-overflow:ellipsis;cursor:help;color:#94a3b8;text-align:right;font-variant-numeric:tabular-nums}
  table.bt td.hintCell .hchip{gap:3px;justify-content:flex-start}
  table.bt td.hintCell .hchip{display:inline-flex;align-items:center;gap:6px;padding:2px 5px;border-radius:6px;cursor:help;transition:transform .18s,filter .18s,background .18s}
@@ -901,11 +902,22 @@ function weekState(p,W,R){
 }
 // план дня недели (для справки в строке недели) и факт последней закрытой недели, шт/дн
 const wkPlanRateW=(p,w)=>{ let s=0; for(let i=0;i<7;i++) s+=pDay(p.product_id,addD(w,i)); return s/7; };
+// авто-темп первых двух недель (21.12.2026, предложение владельца): (остаток + в пути + поставка недели) ÷ 14 дн,
+// чтобы товар не заканчивался и не копился; поля этих недель в таблице заблокированы — считается по остаткам и поставкам
+function autoRates(p){
+  const box=Number(p.box_qty)||0, cells=CELLS_W(), tgt=14;
+  const sumBoxes=W=>S(p.rows,r=>supBoxes(p,r,W)*box);
+  let stock=S(p.rows,r=>(r.av||0)+(r.tr||0));
+  const out=cells.map((W,i)=>{ if(i>=2) return null; stock+=sumBoxes(W); const R=Math.max(0,stock/tgt); stock-=R*7; return R; });
+  return out;
+}
 function hintCell(p){
   ratesLoad();
-  const box=Number(p.box_qty)||0, def=((BEST[p.product_id]?.all?.[BEST_W[4]])||0)/7, factW=def;   // старт и «факт» — последняя закрытая неделя ÷ 7 (решение владельца 21.12.2026)
-  return CELLS_W().map(w=>{
-    const R=rateOf(p,w,def), h=weekState(p,w,R), sw=supWeekForW(w), sb=weekBoxes(p,sw);
+  const box=Number(p.box_qty)||0, def=((BEST[p.product_id]?.all?.[BEST_W[4]])||0)/7, factW=def;   // ручной старт и «факт» — последняя закрытая неделя ÷ 7
+  const A=autoRates(p);
+  return CELLS_W().map((w,i)=>{
+    const locked=i<2, R=locked?Math.round((A[i]||0)*10)/10:rateOf(p,w,def);
+    const h=weekState(p,w,R), sw=supWeekForW(w), sb=weekBoxes(p,sw);
     const lit=!h?'g':(h.zero.length?'r':'')+(h.less.length?'y':'')+(!h.zero.length&&!h.less.length?'g':'');
     const r=f=>nf.format(Math.round(f*10)/10);
     // подсказка — списки кластеров (как в прежнем виде), плюс поставка этой недели
@@ -916,11 +928,13 @@ function hintCell(p){
       if(h.ok.length) rows.push([`🟢 хватает (≥ ${r(h.ok[0].tgt)} дн) — ${h.ok.length} кл.`,'',null,true], ...h.ok.map(o=>['  '+o.c, r(o.cover)+' дн','g']));
     }
     const ti=HINT_TIPS.push({h:`Неделя ${ddmm(w)} · ручной темп ${r(R)} шт/дн`, rows, m:`Поставка недели: заявка ${ddmm(sw)} — ${sb?nf.format(sb)+' кор.':'нет'}. План ${r(wkPlanRateW(p,w))}, факт последней закрытой недели ${r(factW)}. Пока только показ: расчёт заказа не меняется`})-1;
-    const dots=['g','y','r'].map(k=>`<i class="${k}${lit.includes(k)?' on':''}"></i>`).join('');
+    const dotS=['g','y','r'].map(k=>`<i class="${k}${lit.includes(k)?' on':''}"></i>`).join('');
     const first=w===CELLS_W()[0];   // 21.12.2026: справку «план / факт» пишем один раз на позицию (в первой строке недель)
     return `<div class="hr"><span class="hrl">${ddmm(w)}</span>`
-      +`<input class="hrate" type="number" min="0" step="1" value="${Math.round(R*10)/10}" data-pid="${p.product_id}" data-w="${w}" title="Ручной темп на эту неделю, шт/дн" onchange="setRate(this)" onkeydown="if(event.key==='Enter')this.blur()">`
-      +`<span class="hchip" data-ti="${ti}"><span class="tl">${dots}</span></span>`
+      +(locked
+        ? `<input class="hrate locked" type="number" value="${R}" readonly title="Считается автоматически: (остаток + в пути + поставка этой недели) ÷ 14 дн — править нельзя, пока данные не сохраняются">`
+        : `<input class="hrate" type="number" min="0" step="1" value="${Math.round(R*10)/10}" data-pid="${p.product_id}" data-w="${w}" title="Ручной темп на эту неделю, шт/дн" onchange="setRate(this)" onkeydown="if(event.key==='Enter')this.blur()">`)
+      +`<span class="hchip" data-ti="${ti}"><span class="tl">${dotS}</span></span>`
       +`<span class="hsup"${first?` data-ti="${ti}"`:''} title="${first?esc('План дня недели / последняя закрытая неделя, шт/дн'):''}">${first?`${r(wkPlanRateW(p,w))} / ${r(factW)}`:''}</span></div>`;
   }).join('');
 }
