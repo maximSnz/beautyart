@@ -882,17 +882,19 @@ const supBoxes=(p,r,w)=>{ const sw=supWeekForW(w);
   const v=PREV.get(sw+'|'+p.product_id+'|'+r.c); return v==null?0:v; };
 // хватит ли запаса на неделе W при ручном темпе — ПО КЛАСТЕРАМ: остаток + поставки (заявки недель ≤ W−7) − продажи до W
 // 🔴 хватает меньше 7 дн (обнулимся внутри недели), 🟡 меньше нормы (запас в день поставки, 14 дн), 🟢 в норме
-const WK_DAYS=7;
+const WK_DAYS=7, LOCK_W=2;   // 21.12.2026: первые две недели — авто-темп (поля заблокированы)
 function weekState(p,W,R){
   if(!(R>0)) return null;
   const box=Number(p.box_qty)||0, sumAds=S(p.rows,r=>r.ads)||1, cells=CELLS_W(), i=cells.indexOf(W);
+  const A=autoRates(p);   // темп заблокированных недель — чтобы вычесть их продажи (21.12.2026: раньше брался ручной = 0 → запас был завышен)
   const zero=[],less=[],ok=[]; let n=0;
   p.rows.forEach(r=>{ const lt=WLT[r.c]; if(!(r.ads>0)||!lt||r.blocked||r.inactive) return;
     const rc=R*r.ads/sumAds; if(!(rc>0)) return;
     let stock=(r.av||0)+(r.tr||0);
     cells.forEach((w,j)=>{ if(j>=i) return;
       stock+=supBoxes(p,r,w)*box;                                        // поставка недели w пришла
-      stock-=rateOf(p,w,0)*7*(r.ads/sumAds); });                          // продажи до недели W (по ручным темпам)
+      const pr=(j<LOCK_W&&A[j]!=null)?A[j]:rateOf(p,w,0);                // продажи до W: у первых двух недель — авто-темп, дальше — ручной
+      stock-=pr*7*(r.ads/sumAds); });
     stock+=supBoxes(p,r,W)*box;                                           // поставка этой недели
     const cover=stock/rc, tgt=Number(lt.target_days)||0;
     n++; const o={c:r.c,cover,tgt};
@@ -913,7 +915,7 @@ function autoRates(p){
   const cap=((BEST[p.product_id]?.all?.[BEST_W[4]])||0)/7;
   const sumBoxes=W=>S(p.rows,r=>supBoxes(p,r,W)*box);
   let stock=S(p.rows,r=>(r.av||0)+(r.tr||0));
-  return cells.map((W,i)=>{ if(i>=2) return null; stock+=sumBoxes(W);
+  return cells.map((W,i)=>{ if(i>=LOCK_W) return null; stock+=sumBoxes(W);
     const ceil=stock/tgt, R=Math.max(0, cap>0?Math.min(cap,ceil):ceil); stock-=R*7; return R; });
 }
 function hintCell(p){
@@ -921,7 +923,7 @@ function hintCell(p){
   const box=Number(p.box_qty)||0, def=((BEST[p.product_id]?.all?.[BEST_W[4]])||0)/7, factW=def;   // ручной старт и «факт» — последняя закрытая неделя ÷ 7
   const A=autoRates(p);
   return CELLS_W().map((w,i)=>{
-    const locked=i<2, R=locked?Math.round((A[i]||0)*10)/10:rateOf(p,w,def);
+    const locked=i<LOCK_W, R=locked?Math.round((A[i]||0)*10)/10:rateOf(p,w,def);
     const h=weekState(p,w,R), sw=supWeekForW(w), sb=weekBoxes(p,w);
     const lit=!h?'g':(h.zero.length?'r':'')+(h.less.length?'y':'')+(!h.zero.length&&!h.less.length?'g':'');
     const r=f=>nf.format(Math.round(f*10)/10);
