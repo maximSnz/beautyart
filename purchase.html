@@ -193,6 +193,10 @@
  .smodal.on{opacity:1;pointer-events:auto}
  .spanel{background:#fff;border-radius:18px;box-shadow:0 24px 60px rgba(28,13,46,.35);width:min(1280px,100%);max-height:90vh;display:flex;flex-direction:column;transform:translateY(14px) scale(.98);transition:transform .22s}
  .smodal.on .spanel{transform:none}
+ .rnppanel{width:min(1560px,100%)}
+ #rnpFrame{width:100%;height:72vh;border:0;border-radius:12px;background:#fff;display:block}
+ .rnp-link{cursor:pointer;border-bottom:1px dotted currentColor}
+ .rnp-link:hover{color:#E33D78}
  .shead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:18px 22px 12px;border-bottom:1px solid rgba(84,66,115,.12)}
  .stitle{font-size:1.35em;color:#1C0D2E}.ssub{font-size:.88em;color:#94a3b8;margin-top:3px}
  .sx{background:none;border:0;font-size:1.3em;color:#94a3b8;cursor:pointer;padding:2px 6px;border-radius:8px}.sx:hover{color:#E33D78;background:#fdf2f7}
@@ -366,6 +370,14 @@
       <div class="spanel corrpanel" role="dialog" aria-label="Корректировка потребности месяца">
         <div class="shead"><div><div class="stitle">📋 Корректировка потребности месяца</div><div class="ssub" id="corrSub"></div></div><button class="sx" onclick="closeCorr()" title="Закрыть (Esc)">✕</button></div>
         <div class="sbody"><div id="corrBody"></div><div class="corract"><button class="btn2" id="corrResetBtn" onclick="corrReset()">↺ Вернуть по фильтру</button><span style="flex:1"></span><button class="btn2" onclick="exportCorr()">⬇ Excel</button><button class="btn2" id="corrSaveBtn" onclick="corrSave()">Сохранить</button></div></div>
+      </div>
+    </div>
+
+    <!-- 21.12.2026 (просьба владельца): щелчок по артикулу в списке «Товары» открывает «Руку на пульсе» этого товара -->
+    <div class="smodal" id="rnpModal" onclick="if(event.target===this)closeRnp()">
+      <div class="spanel rnppanel" role="dialog" aria-label="Рука на пульсе">
+        <div class="shead"><div><div class="stitle">🩺 Рука на пульсе</div><div class="ssub" id="rnpSub"></div></div><button class="sx" onclick="closeRnp()" title="Закрыть (Esc)">✕</button></div>
+        <div class="sbody"><iframe id="rnpFrame" title="Рука на пульсе"></iframe></div>
       </div>
     </div>
 
@@ -762,7 +774,18 @@ function openSet(){ openSetFor(createdOf('m1')?'m1':(createdOf('m2')?'m2':'m1'))
 function openSetFor(m){ SET_BOOST=null; SMGR=m; document.getElementById('setModal').classList.add('on'); build(); render(); }   // 16.12.2026: настройки этого менеджера; расчёт — только его товаров
 function closeSet(){ document.getElementById('setModal').classList.remove('on'); if(SET_BOOST!=null) SET_BOOST=null; build(); render(); }   // закрытие — без «Сохранить» откат; состав заявки восстанавливается
 function setMgr(m){ SMGR=m; build(); render(); }   // чей расчёт настраиваем (Илья/Ольга), 16.12.2026
-document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ const c=document.getElementById('corrModal'); if(c&&c.classList.contains('on')) closeCorr(); else closeSet(); } });
+// «Рука на пульсе» по щелчку на артикул (21.12.2026, просьба владельца) — как на главной и в «Плане продаж»:
+// plan.html своего юрлица в режиме встраивания (таблица товара); метка кэша та же, что PR_RNP_V в beautyart-home/index.html — менять вместе
+const RNP_V='20261218a';
+function openRnp(ev,offer){
+  if(ev) ev.stopPropagation();
+  if(!offer) return;
+  document.getElementById('rnpSub').textContent=offer;
+  document.getElementById('rnpFrame').src=`plan.html?embed=1&v=${RNP_V}&pulse=${encodeURIComponent(offer)}`;
+  document.getElementById('rnpModal').classList.add('on');
+}
+function closeRnp(){ const m=document.getElementById('rnpModal'); if(!m) return; m.classList.remove('on'); const f=document.getElementById('rnpFrame'); if(f) f.removeAttribute('src'); }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ const r=document.getElementById('rnpModal'); if(r&&r.classList.contains('on')){ closeRnp(); return; } const c=document.getElementById('corrModal'); if(c&&c.classList.contains('on')) closeCorr(); else closeSet(); } });
 function modeTotals(){
   const out={};
   for(const [k] of MODES){ MODE_FORCE=k; build(); let box=0,pal=0; MODEL.forEach(p=>p.rows.forEach(r=>{ const b=r.calc||0; box+=b; if(p.boxes_per_pallet>0) pal+=b/p.boxes_per_pallet; })); out[k]={box,pal}; }
@@ -826,10 +849,10 @@ function renderLT(){
     const bo=BOOST(), bEd=HAS_BOOST&&live, byG={}; MODEL.forEach(p=>{ const g=p.grp||'Без категории'; (byG[g]=byG[g]||[]).push(p); });
     let items;
     // порядок списка — стабильный, по названию группы / артикулу (16.12.2026: раньше по коробам, и список «прыгал» при движении ползунка)
-    if(BT_MODE==='grp') items=Object.keys(byG).sort((a,b)=>a.localeCompare(b,'ru')).map(g=>({key:g,name:esc(g),title:'',v:Number(bo[SMGR+'|'+g])||0,box:S(byG[g],calcOf)}));
+    if(BT_MODE==='grp') items=Object.keys(byG).sort((a,b)=>a.localeCompare(b,'ru')).map(g=>({key:g,name:esc(g),note:'',offer:'',title:'',v:Number(bo[SMGR+'|'+g])||0,box:S(byG[g],calcOf)}));
     else{ const q=BT_Q.trim().toLowerCase();
       items=MODEL.filter(p=>mgrOf(p)===SMGR).filter(p=>!q||(p.offer_id||'').toLowerCase().includes(q)||(p.name||'').toLowerCase().includes(q)).sort((a,b)=>String(a.offer_id||'').localeCompare(String(b.offer_id||''))||(a.product_id-b.product_id))
-        .map(p=>{ const own=bo[SMGR+'|p:'+p.product_id], gv=bo[SMGR+'|'+p.grp]; return {key:'p:'+p.product_id,name:esc(p.offer_id)+(own==null&&gv?` <span class="mute">· группа ${gv>0?'+':''}${gv}%</span>`:''),title:esc(p.name),v:Number(own)||0,box:calcOf(p),hint:hintCell(p)}; }); }
+        .map(p=>{ const own=bo[SMGR+'|p:'+p.product_id], gv=bo[SMGR+'|'+p.grp]; return {key:'p:'+p.product_id,name:esc(p.offer_id),note:(own==null&&gv?` <span class="mute">· группа ${gv>0?'+':''}${gv}%</span>`:''),offer:p.offer_id,title:esc(p.name),v:Number(own)||0,box:calcOf(p),hint:hintCell(p)}; }); }
     const pages=Math.max(1,Math.ceil(items.length/LT_PER)); BT_PAGE=Math.min(Math.max(0,BT_PAGE),pages-1);
     const pg=items.slice(BT_PAGE*LT_PER,BT_PAGE*LT_PER+LT_PER);
     const HP=BT_MODE==='prod';   // 21.12.2026: подсказка по спросу — только в виде «Товары» (решение владельца)
@@ -837,7 +860,7 @@ function renderLT(){
       +`<div class="bmode"><button class="btn2 ${BT_MODE==='grp'?'on':''}" onclick="btMode('grp')">Группы</button><button class="btn2 ${BT_MODE==='prod'?'on':''}" onclick="btMode('prod')">Товары</button><input id="btq" placeholder="Поиск по артикулу / названию" value="${esc(BT_Q)}" oninput="btSearch(this.value)"></div>`
       +`<table class="bt"><colgroup><col style="width:${HP?'28%':'40%'}">${HP?'<col style="width:21%">':''}<col style="width:${HP?'36%':'45%'}"><col style="width:15%"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th>${HP?'<th>Спрос: план / факт — хватит ли до прихода + запас</th>':''}<th>Корректировка спроса, %</th><th>Коробов</th></tr>`
       +pg.map(it=>{ const k=it.key.replace(/'/g,'&#39;').replace(/"/g,'&quot;');
-        return `<tr><td title="${it.title}">${it.name}</td>${HP?`<td class="hintCell">${it.hint||''}</td>`:''}<td><span class="bsl"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v-5})">−</button><input type="range" min="-100" max="100" step="5" value="${it.v}" ${bEd?'':'disabled'} oninput="this.parentNode.querySelector('b').textContent=(this.value>0?'+':'')+this.value+'%'" onchange="setBoost('${k}',this.value)"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v+5})">+</button><b>${it.v>0?'+':''}${it.v}%</b></span></td><td>${nf.format(it.box)}</td></tr>`; }).join('')
+        return `<tr><td title="${it.title}">${it.offer?`<span class="rnp-link" title="Рука на пульсе — открыть" onclick="openRnp(event,'${String(it.offer).replace(/'/g,'&#39;').replace(/"/g,'&quot;')}')">${it.name}</span>`:it.name}${it.note||''}</td>${HP?`<td class="hintCell">${it.hint||''}</td>`:''}<td><span class="bsl"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v-5})">−</button><input type="range" min="-100" max="100" step="5" value="${it.v}" ${bEd?'':'disabled'} oninput="this.parentNode.querySelector('b').textContent=(this.value>0?'+':'')+this.value+'%'" onchange="setBoost('${k}',this.value)"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v+5})">+</button><b>${it.v>0?'+':''}${it.v}%</b></span></td><td>${nf.format(it.box)}</td></tr>`; }).join('')
       +(items.length>LT_PER?Array.from({length:LT_PER-pg.length},()=>`<tr class="pad"><td colspan="${HP?4:3}"></td></tr>`).join(''):'')
       +(items.length?'':`<tr><td colspan="${HP?4:3}" class="mute">Ничего не найдено</td></tr>`)
       +`</table>${items.length>LT_PER?pagerHtml(BT_PAGE,pages,items.length,'btPage'):''}</div>`;
