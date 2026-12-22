@@ -442,7 +442,7 @@
   </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="../beautyart-home/need_calc.js?v=20261217"></script>
+<script src="../beautyart-home/need_calc.js?v=20261222"></script>
 <script src="../beautyart-home/auth.js?v=20261021"></script>
 <script>
 function toggleNav(btn) {
@@ -670,6 +670,19 @@ async function loadWeek(){
 
 // ===== расчёт =====
 const cov=c=>LT_F.reduce((s,f)=>s+(Number(c[f])||0),0);
+// 22.12.2026: раздача целого итога по весам (метод наибольших остатков). Веса ≥ 0; нулевой вес → 0.
+// Нужна для ползунка «Корректировка заявки»: он правит ИТОГ коробов товара, а по кластерам итог раздаётся
+// пропорционально базовому расчёту (перетаренный кластер с базой 0 остаётся 0).
+function splitWeighted(w,T){
+  const out=w.map(()=>0), sum=w.reduce((a,b)=>a+(b||0),0);
+  if(!(T>0)||!(sum>0)) return out;
+  const parts=w.map((x,i)=>{ const v=T*(x||0)/sum, f=Math.floor(v); return {i,f,rem:v-f}; });
+  const used=parts.reduce((s,p)=>s+p.f,0);
+  parts.sort((a,b)=>b.rem-a.rem||a.i-b.i);
+  for(let k=0;k<T-used&&k<parts.length;k++) parts[k].f++;
+  parts.forEach(p=>{ out[p.i]=p.f; });
+  return out;
+}
 function build(){
   const st=ST(), live=!st||st==='draft';
   // неделя перенесена из Google Sheets (строки без снимка): недостающие кластеры не дополняем расчётом
@@ -687,28 +700,15 @@ function build(){
     // все действующие кластеры, в т. ч. без спроса и товара — нулевыми строками (27.10.2026)
     Object.keys(WLT).forEach(c=>{ if(!(SEED[c]&&!ACTIVE.has(c))) names.add(c); }); ACTIVE.forEach(c=>names.add(c));
     const rows=[];
-    // last1/auto: k = спрос товара в день (неделя ÷ 7 / смесь недель ÷ 7) ÷ Σ ads_cluster;
-    // нет спроса Ozon по кластерам — делить не по чему, остаётся как есть
+    // 22.12.2026: ползунок «Корректировка заявки» правит ИТОГ КОРОБОВ, а не спрос. База — расчёт без ползунка (`bcalc`):
+    // по нему видно «перетарен / не перетарен» (перетаренный → 0). Итог = ВВЕРХ(Σбаза × (1 + %/100)); по кластерам он
+    // раздаётся пропорционально базовому расчёту (0 остаётся 0); если база вся 0, а итог задан руками — по долям спроса.
+    // Спрос, дни запаса и «Хватит» остаются на базовом спросе — ползунок их не трогает.
     const sumAds=[...dem.values()].reduce((a,d)=>a+(Number(d.ads_cluster)||0),0), bw=BEST[p.product_id];
     const dayDem=weekQ(bw,MODE_FOR(p))/7;
-    const base=(live&&MODE_FOR(p)!=='ads28'&&sumAds>0?dayDem/sumAds:1);
-    let kDem=base*(live?1+boostOf(p)/100:1);
-    // 22.12.2026: ручной ввод коробов (вид «Товары») — подбираем множитель спроса так, чтобы Σ расчёта по кластерам = вписанному
-    // числу (ползунок спроса заблокирован, см. окно настроек). Так итог не зависит от шага ползунка (5%) и держится при смене данных.
+    // k — нормировка долей (спрос товара ÷ Σ ads_cluster); ползунок сюда больше не входит
+    const kDem=(live&&MODE_FOR(p)!=='ads28'&&sumAds>0?dayDem/sumAds:1);
     const manBox=live?manBoxOf(p):null;
-    if(manBox!=null){
-      const cl=[];
-      for(const c of names){ const lt=WLT[c], d=dem.get(c);
-        if(!lt||p.nobox||SEED[c]?.blocked||(SEED[c]&&!ACTIVE.has(c))||!(Number(p.box_qty)>0)) continue;
-        const nPrev=lt.prev_weeks==null?2:lt.prev_weeks; let prev=0;
-        for(let i=1;i<=nPrev;i++) prev+=PREV.get(addD(WEEK,-7*i)+'|'+p.product_id+'|'+c)||0;
-        cl.push({a:Number(d?.ads_cluster)||0,L:cov(lt)+(Number(lt.target_days)||0),at:(d?.available||0)+(d?.transit||0),bq:Number(p.box_qty),prev});
-      }
-      if(cl.length){ const tot=m=>cl.reduce((s,x)=>s+Math.max(0,Math.ceil((x.a*m*x.L-x.at)/x.bq-1e-9)-x.prev),0);
-        if(manBox<=0) kDem=0;
-        else{ let hi=1; while(tot(hi)<manBox&&hi<1e7) hi*=2; if(tot(hi)>=manBox){ let lo=0; for(let i=0;i<64;i++){const mid=(lo+hi)/2; if(tot(mid)>=manBox) hi=mid; else lo=mid;} kDem=hi; } }
-      }
-    }
     p.man=manBox!=null;
     p.dem={sumAds,best:bw,k:kDem,mode:live?MODE_FOR(p):null};
     for(const c of names){
@@ -719,19 +719,29 @@ function build(){
       if(!live&&line) prev=line.prev_boxes??prev;
       // blocked — «Заказ запрещён» в справочнике кластеров (27.10.2026): расчёт и заявлено = 0, в т. ч. ручные
       const noLt=!lt, inactive=SEED[c]&&!ACTIVE.has(c), blocked=!!SEED[c]?.blocked;
-      let calc=null;
-      // коробы округляются ВВЕРХ (решение 21.10.2026): к приёмке в кластере — не меньше целевого запаса
-      if(!noLt&&!inactive&&!p.nobox&&!blocked){ calc=Math.max(0,Math.ceil((src.ads*(cov(lt)+(Number(lt.target_days)||0))-(src.av+src.tr))/p.box_qty-1e-9)-prev); }
-      if(!live) calc=line?line.calc_boxes:0; else if(blocked) calc=0;
+      // базовый расчёт (без ползунка); коробы округляются ВВЕРХ (решение 21.10.2026)
+      let bcalc=null;
+      if(!noLt&&!inactive&&!p.nobox&&!blocked){ bcalc=Math.max(0,Math.ceil((src.ads*(cov(lt)+(Number(lt.target_days)||0))-(src.av+src.tr))/p.box_qty-1e-9)-prev); }
+      if(!live) bcalc=line?line.calc_boxes:0; else if(blocked) bcalc=0;
       // черновик: «заявлено» идёт за расчётом; ручная правка — сохранённое ≠ расчёту на момент сохранения (решение 21.10.2026)
       const sc=line?.calc_boxes==null?null:Number(line.calc_boxes);
       const manual=!!line&&line.requested_boxes!=null&&!(sc!=null&&line.requested_boxes===sc);
-      const req=live&&blocked?0:live&&!imported?(manual?line.requested_boxes:(calc||0)):(line?.requested_boxes??0);
-      // keep — строка с данными (как до 27.10.2026): только такие сохраняются при отправке; нулевые кластеры — только показ
-      const keep=!!(src.ads>0||src.av>0||src.tr>0||prev>0||req>0||line);
       const noSnap=!live&&!!line&&line.ads==null;
-      rows.push({c,keep,noSnap,blocked,manual:live&&!imported&&manual&&!blocked,ads:src.ads||0,av:src.av||0,tr:src.tr||0,prev,calc,req,dist:line?.distributed_boxes??null,noLt,inactive,dws:d?.days_without_sales});
+      rows.push({c,noSnap,blocked,manual:live&&!imported&&manual&&!blocked,ads:src.ads||0,av:src.av||0,tr:src.tr||0,prev,bcalc,calc:bcalc,req:0,dist:line?.distributed_boxes??null,noLt,inactive,dws:d?.days_without_sales});
     }
+    // раздача итога по кластерам (только живой расчёт: черновик или неделя без снимка)
+    if(live){
+      const okRows=rows.filter(r=>!r.noLt&&!r.inactive&&!r.blocked&&!p.nobox);
+      const elig=okRows.filter(r=>r.bcalc>0);
+      const btot=elig.reduce((s,r)=>s+r.bcalc,0);
+      const T=manBox!=null?manBox:Math.max(0,Math.ceil(btot*(1+boostOf(p)/100)-1e-9));
+      okRows.forEach(r=>{ r.calc=0; });
+      if(T>0){ const pool=btot>0?elig:okRows.filter(r=>r.ads>0); if(pool.length){ const a=splitWeighted(pool.map(r=>btot>0?r.bcalc:r.ads),T); pool.forEach((r,i)=>{ r.calc=a[i]; }); } }
+    }
+    rows.forEach(r=>{ const line=LINES.get(p.product_id+'|'+r.c);
+      r.req=live&&r.blocked?0:live&&!imported?(r.manual?line.requested_boxes:(r.calc||0)):(line?.requested_boxes??0);
+      // keep — строка с данными (как до 27.10.2026): только такие сохраняются при отправке; нулевые кластеры — только показ
+      r.keep=!!(r.ads>0||r.av>0||r.tr>0||r.prev>0||(r.calc||0)>0||r.req>0||line); });
     rows.sort((a,b)=>b.keep-a.keep||b.ads-a.ads||a.c.localeCompare(b.c,'ru'));
     const s=SUP[p.product_id]||{};
     return {...p,rows,ff:s.ff_boxes||0,ag:s.agreed_boxes??null,fact:s.fact_boxes??null,debt:DEBT[p.product_id]||0,comment:s.comment||''};
@@ -1006,11 +1016,11 @@ function renderLT(){
     const HP=BT_MODE==='prod';   // 21.12.2026: подсказка по спросу — только в виде «Товары» (решение владельца)
     h+=`<div class="boost">${HAS_BOOST?'':'<div class="hint bad">Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql — до него ползунки не сохраняются</div>'}`
       +`<div class="bmode"><button class="btn2 ${BT_MODE==='grp'?'on':''}" onclick="btMode('grp')">Группы</button><button class="btn2 ${BT_MODE==='prod'?'on':''}" onclick="btMode('prod')">Товары</button><input id="btq" placeholder="Поиск по артикулу / названию" value="${esc(BT_Q)}" oninput="btSearch(this.value)"></div>`
-      +`<table class="bt"><colgroup><col style="width:${HP?'16%':'40%'}">${HP?'<col style="width:14%"><col style="width:8%"><col style="width:12%">':''}<col style="width:${HP?'34%':'45%'}"><col style="width:${HP?'16%':'15%'}"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th>${HP?'<th title="Темп по неделям, шт/дн: первые две недели — авто-темп ((остаток + в пути + поставка недели) ÷ 14 дн, править нельзя), третья — план дня (правится)">Темп, шт/дн<span class="hleg">авто · авто · правка</span></th>':''}${HP?'<th title="Хватит ли запаса до поставки — по кластерам: 🔴 меньше недели, 🟡 меньше нормы (14 дн), 🟢 в норме; наведение — списки кластеров">Хватит</th>':''}${HP?'<th title="План дня недели / факт последней закрытой недели, шт/дн">План / факт<span class="hleg">шт/дн</span></th>':''}<th>Корректировка спроса, %</th><th>Коробов <span class="mute">/ шт</span></th></tr>`
+      +`<table class="bt"><colgroup><col style="width:${HP?'16%':'40%'}">${HP?'<col style="width:14%"><col style="width:8%"><col style="width:12%">':''}<col style="width:${HP?'34%':'45%'}"><col style="width:${HP?'16%':'15%'}"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th>${HP?'<th title="Темп по неделям, шт/дн: первые две недели — авто-темп ((остаток + в пути + поставка недели) ÷ 14 дн, править нельзя), третья — план дня (правится)">Темп, шт/дн<span class="hleg">авто · авто · правка</span></th>':''}${HP?'<th title="Хватит ли запаса до поставки — по кластерам: 🔴 меньше недели, 🟡 меньше нормы (14 дн), 🟢 в норме; наведение — списки кластеров">Хватит</th>':''}${HP?'<th title="План дня недели / факт последней закрытой недели, шт/дн">План / факт<span class="hleg">шт/дн</span></th>':''}<th title="Ползунок правит ИТОГ коробов по товару: +N% — на столько больше базового расчёта; по кластерам итог раздаётся пропорционально базовому расчёту (перетаренные с расчётом 0 остаются 0). Спрос при этом не меняется.">Корректировка заявки, %</th><th>Коробов <span class="mute">/ шт</span></th></tr>`
       +pg.map(it=>{ const k=it.key.replace(/'/g,'&#39;').replace(/"/g,'&quot;'), slDis=!bEd||it.man;
         // 22.12.2026: в виде «Товары» число коробов можно вписать руками (чип как у темпа); тогда ползунок спроса гаснет и блокируется, рядом — «↺»
         const boxCell=(HP&&bEd&&!it.nobox)
-          ?`<span class="bnum"><input class="hrate" type="number" min="0" step="1" value="${it.box}" title="Впишите нужное число коробов — спрос подстроится под него, ползунок спроса заблокируется" onchange="setManBox(${it.pid},this.value)">${it.man?`<button type="button" class="mreset" title="Вернуть к расчётному значению и разблокировать ползунок" onclick="setManBox(${it.pid},'')">↺</button>`:''}</span>`
+          ?`<span class="bnum"><input class="hrate" type="number" min="0" step="1" value="${it.box}" title="Впишите нужный ИТОГ коробов по товару — по кластерам раздастся сам (перетаренные с расчётом 0 останутся 0); ползунок заблокируется" onchange="setManBox(${it.pid},this.value)">${it.man?`<button type="button" class="mreset" title="Вернуть к расчётному значению и разблокировать ползунок" onclick="setManBox(${it.pid},'')">↺</button>`:''}</span>`
           :nf.format(it.box);
         return `<tr><td title="${it.title}">${it.offer?`<span class="rnp-link" title="Рука на пульсе — открыть" onclick="openRnp(event,'${String(it.offer).replace(/'/g,'&#39;').replace(/"/g,'&quot;')}')">${it.name}</span>`:it.name}${it.note||''}</td>${HP?`<td class="tempoCell">${it.hint.tempo||''}</td><td class="hintCell">${it.hint.light||''}</td><td class="planCell">${it.hint.plan||''}</td>`:''}<td><span class="bsl${it.man?' man':''}"><button type="button" ${slDis?'disabled':''} onclick="setBoost('${k}',${it.v-5})">−</button><input type="range" min="-100" max="100" step="5" value="${it.v}" ${slDis?'disabled':''} oninput="this.parentNode.querySelector('b').textContent=(this.value>0?'+':'')+this.value+'%'" onchange="setBoost('${k}',this.value)"><button type="button" ${slDis?'disabled':''} onclick="setBoost('${k}',${it.v+5})">+</button><b>${it.v>0?'+':''}${it.v}%</b></span></td><td class="boxCell">${boxCell}${it.qty!=null&&it.qty>0?` <span class="mute">/ ${nf.format(it.qty)}</span>`:''}</td></tr>`; }).join('')
       +(items.length>LT_PER?Array.from({length:LT_PER-pg.length},()=>`<tr class="pad"><td colspan="${HP?6:3}"></td></tr>`).join(''):'')
@@ -1194,7 +1204,7 @@ function demTip(p){
       ['Отклонение факт/план',dv==null?'—':Math.round(dv*100)+'%',dv==null?'':dv>0.1?'r':'g']);
   }
   const bst=boostOf(p), own=BOOST()['p:'+p.product_id]!=null;
-  if(bst) rows.push(null,[own?'Корректировка спроса товара':'Корректировка спроса группы',(bst>0?'+':'')+bst+'%','G'],['В расчёте',nf.format(S(p.rows,r=>r.ads))+' шт/дн','G']);
+  if(bst) rows.push(null,[own?'Корректировка заявки товара':'Корректировка заявки группы',(bst>0?'+':'')+bst+'%','G'],['Спрос (база)',nf.format(S(p.rows,r=>r.ads))+' шт/дн','G']);
   return {h:'Спрос',rows,m:d.mode!=='ads28'&&!(d.sumAds>0)?'Методика не применена: спроса Ozon по кластерам нет — делить не по чему':''};
 }
 const tip=o=>` data-ti="${TIPS.push(o)-1}"`;
@@ -1563,6 +1573,8 @@ function adStep2(touch){
         const rc=p.rows.find(r=>r.c===c&&adElig(r)); if(!rc) continue;
         for(const ro of p.rows){ if(ro===rc||!adElig(ro)) continue;
           const [from,to]=n>0?[ro,rc]:[rc,ro]; if(!(from.dist>0)||!(to.ads>0)) continue;
+          // 22.12.2026: получатель — не больше своей заявки (req): перетаренный кластер не дотариваем даже ради паллет
+          if((to.dist||0)>=(to.req||0)) continue;
           const fAfter=adDays(p,from,from.dist-1), tAfter=adDays(p,to,to.dist+1);
           if(!(fAfter>=tgt(from.c)||fAfter>=tAfter)) continue;           // не оголяем донора
           const other=n>0?from.c:to.c, po=P[other]||0, dpo=(n>0?-1:1)/bpp;

@@ -429,7 +429,7 @@
   </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="../beautyart-home/need_calc.js?v=20261217"></script>
+<script src="../beautyart-home/need_calc.js?v=20261222"></script>
 <script src="../beautyart-home/auth.js?v=20261021"></script>
 <script>
 // Заявка на закупку WB (ИП) — шаг 4 плана переноса WB (ROADMAP, этап 1; purchasing.md, «Заявка WB»).
@@ -634,21 +634,24 @@ function build(){
   const st=ST(), live=!st||st==='draft', md=MODE();
   MODEL=PROD.filter(p=>!(live&&EXCL.has(p.chrt_id))).map(p=>{
     const lv=LIVE[p.chrt_id]||{stock:0,transit:0,orders:0,ok:{}}, line=LINES.get(p.chrt_id), bw=BEST[p.chrt_id];
-    // спрос по методике (у WB расчёт по России целиком — делить по кластерам не нужно) × повышение группы / размера
-    const a28=lv.orders/DEMAND_DAYS, base=md==='ads28'?a28:weekQ(bw,md)/7, bst=live?boostOf(p):0;
-    const src=live||!line?{ads:live?base*(1+bst/100):a28,stock:lv.stock,transit:lv.transit}:{ads:Number(line.ads)||0,stock:line.stock||0,transit:line.transit||0};
+    // 22.12.2026: ползунок «Корректировка заявки» правит ИТОГ коробов, а не спрос. База — расчёт без ползунка:
+    // перетаренный размер (база 0) остаётся 0. WB считается по России целиком — деления по кластерам нет.
+    const a28=lv.orders/DEMAND_DAYS, base=md==='ads28'?a28:weekQ(bw,md)/7;
+    const src=live||!line?{ads:live?base:a28,stock:lv.stock,transit:lv.transit}:{ads:Number(line.ads)||0,stock:line.stock||0,transit:line.transit||0};
     let prev=PREV.get(p.chrt_id)||0; if(!live&&line) prev=line.prev_boxes??prev;
-    let calc=null;
+    let bcalc=null;
     // коробы — вверх (как у Ozon, решение 21.10.2026)
-    if(!p.nobox&&WLT) calc=Math.max(0,Math.ceil((src.ads*(cov(WLT)+(Number(WLT.target_days)||0))-(src.stock+src.transit))/p.box_qty-1e-9)-prev);
-    if(!live) calc=line?line.calc_boxes:0;
+    if(!p.nobox&&WLT) bcalc=Math.max(0,Math.ceil((src.ads*(cov(WLT)+(Number(WLT.target_days)||0))-(src.stock+src.transit))/p.box_qty-1e-9)-prev);
+    if(!live) bcalc=line?line.calc_boxes:0;
     const sc0=line?.calc_boxes==null?null:Number(line.calc_boxes);
     const manual=!!line&&line.requested_boxes!=null&&!(sc0!=null&&line.requested_boxes===sc0);
+    // итог = ВВЕРХ(база × (1 + %/100)); база 0 (перетарен) → 0
+    const calc=live?Math.max(0,Math.ceil((bcalc||0)*(1+boostOf(p)/100)-1e-9)):(bcalc||0);
     const req=live?(manual?line.requested_boxes:(calc||0)):(line?.requested_boxes??0);
-    const keep=!!(src.ads>0||src.stock>0||src.transit>0||prev>0||req>0||line);
+    const keep=!!(src.ads>0||src.stock>0||src.transit>0||prev>0||(calc||0)>0||req>0||line);
     const s=SUP[p.chrt_id]||{};
     return {...p,ads:src.ads,stock:src.stock,transit:src.transit,prev,calc,req,manual:live&&manual,keep,ff:s.ff_boxes||0,ag:s.agreed_boxes??null,fact:s.fact_boxes??null,debt:DEBT[p.chrt_id]||0,comment:s.comment||'',dist:DIST[p.chrt_id]||null,
-      dem:{a28,best:bw,mode:live?md:null,bst}};
+      dem:{a28,best:bw,mode:live?md:null,bst:live?boostOf(p):0}};
   });
 }
 const buyOf=p=>Math.max(p.req-p.ff,0);
@@ -724,7 +727,7 @@ function demTip(p){
     ['Последняя закрытая неделя',nf.format(lw/7)+' шт/дн',used==='last1'?'G':''],null,
     ['Из чего смесь',AUTO_W.map((w,i)=>Math.round(w*100)+'% '+ddmm(BEST_W[4-i])).join(' + ')],null,
     ...BEST_W.map(w=>['  неделя '+ddmm(w),nf.format(b&&b.all[w]||0)+' шт'])];
-  if(d.bst){ const own=BOOST()['p:'+p.chrt_id]!=null; rows.push(null,[own?'Повышение спроса размера':'Повышение спроса группы','+'+d.bst+'%','G'],['В расчёте',nf.format(p.ads)+' шт/дн','G']); }
+  if(d.bst){ const own=BOOST()['p:'+p.chrt_id]!=null; rows.push(null,[own?'Корректировка заявки размера':'Корректировка заявки группы',(d.bst>0?'+':'')+d.bst+'%','G'],['Спрос (база)',nf.format(p.ads)+' шт/дн','G']); }
   return {h:'Спрос',rows};
 }
 let CTIPS=[];
@@ -978,7 +981,7 @@ function renderLT(){
     const HP=BT_MODE==='prod';   // 21.12.2026: подсказка по спросу — только в виде «Товары» (как на Ozon)
     h+=`<div class="boost">${HAS_BOOST?'':'<div class="hint bad">Нужен SQL 2026-11-18_wb_purchase_settings.sql — до него ползунки не сохраняются</div>'}`
       +`<div class="bmode"><button class="btn2 ${BT_MODE==='grp'?'on':''}" onclick="btMode('grp')">Группы</button><button class="btn2 ${BT_MODE==='prod'?'on':''}" onclick="btMode('prod')">Товары</button><input id="btq" placeholder="Поиск по артикулу / названию" value="${esc(BT_Q)}" oninput="btSearch(this.value)"></div>`
-      +`<table class="bt"><colgroup><col style="width:${HP?'16%':'40%'}">${HP?'<col style="width:14%"><col style="width:8%"><col style="width:13%">':''}<col style="width:${HP?'36%':'45%'}"><col style="width:${HP?'13%':'15%'}"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Размер'}</th>${HP?'<th title="Темп по неделям, шт/дн: первые две недели — авто-темп ((остаток WB + в пути + поставка недели) ÷ 14 дн, править нельзя), третья — план дня (правится)">Темп, шт/дн<span class="hleg">авто · авто · правка</span></th>':''}${HP?'<th title="Хватит ли запаса до поставки — по WB в целом (остатков по СЦ нет): 🔴 меньше недели, 🟡 меньше нормы (14 дн), 🟢 в норме">Хватит</th>':''}${HP?'<th title="План дня недели / факт последней закрытой недели, шт/дн">План / факт<span class="hleg">шт/дн</span></th>':''}<th>Повышение спроса</th><th>Коробов <span class="mute">/ шт</span></th></tr>`
+      +`<table class="bt"><colgroup><col style="width:${HP?'16%':'40%'}">${HP?'<col style="width:14%"><col style="width:8%"><col style="width:13%">':''}<col style="width:${HP?'36%':'45%'}"><col style="width:${HP?'13%':'15%'}"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Размер'}</th>${HP?'<th title="Темп по неделям, шт/дн: первые две недели — авто-темп ((остаток WB + в пути + поставка недели) ÷ 14 дн, править нельзя), третья — план дня (правится)">Темп, шт/дн<span class="hleg">авто · авто · правка</span></th>':''}${HP?'<th title="Хватит ли запаса до поставки — по WB в целом (остатков по СЦ нет): 🔴 меньше недели, 🟡 меньше нормы (14 дн), 🟢 в норме">Хватит</th>':''}${HP?'<th title="План дня недели / факт последней закрытой недели, шт/дн">План / факт<span class="hleg">шт/дн</span></th>':''}<th title="Ползунок правит ИТОГ коробов: +N% — на столько больше базового расчёта; перетаренный размер (база 0) остаётся 0. Спрос при этом не меняется.">Корректировка заявки</th><th>Коробов <span class="mute">/ шт</span></th></tr>`
       +pg.map(it=>{ const k=it.key.replace(/'/g,'&#39;').replace(/"/g,'&quot;');
         return `<tr><td title="${it.title}">${it.chrt!=null?`<span class="rnp-link" title="Рука на пульсе WB — открыть" onclick="openRnp(event,${it.chrt})">${it.name}</span>`:it.name}${it.note||''}</td>${HP?`<td class="tempoCell">${it.hint.tempo||''}</td><td class="hintCell">${it.hint.light||''}</td><td class="planCell">${it.hint.plan||''}</td>`:''}<td><span class="bsl"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v-5})">−</button><input type="range" min="-100" max="100" step="5" value="${it.v}" ${bEd?'':'disabled'} oninput="this.parentNode.querySelector('b').textContent=(this.value>0?'+':'')+this.value+'%'" onchange="setBoost('${k}',this.value)"><button type="button" ${bEd?'':'disabled'} onclick="setBoost('${k}',${it.v+5})">+</button><b>${it.v>0?'+':''}${it.v}%</b></span></td><td>${nf.format(it.box)}${it.qty>0?` <span class="mute">/ ${nf.format(it.qty)}</span>`:''}</td></tr>`; }).join('')
       +(items.length>LT_PER?Array.from({length:LT_PER-pg.length},()=>`<tr class="pad"><td colspan="${HP?6:3}"></td></tr>`).join(''):'')
