@@ -256,8 +256,8 @@
  table.bt td.tempoCell,table.bt td.hintCell{font-size:.82em;line-height:1.5;text-align:left;padding:6px 8px}
  table.bt td.tempoCell .hr{display:flex;align-items:center;gap:7px;white-space:nowrap;margin:2px 0}
  table.bt td.tempoCell .hrl{width:38px;color:#94a3b8;font-variant-numeric:tabular-nums}
- table.bt td.tempoCell .hrate{width:58px;padding:1px 4px;border:1px solid rgba(84,66,115,.25);border-radius:6px;text-align:right;font:inherit;font-size:1.05em;color:#1C0D2E;background:#fff}
- table.bt td.tempoCell .hrate.locked{background:#f4f5f8;color:#544273;cursor:default}
+ table.bt .hrate{width:58px;padding:1px 4px;border:1px solid rgba(84,66,115,.25);border-radius:6px;text-align:right;font:inherit;font-size:1.05em;color:#1C0D2E;background:#fff}
+ table.bt .hrate.locked{background:#f4f5f8;color:#544273;cursor:default}
  table.bt td.hintCell .hr{display:flex;justify-content:center;align-items:center;margin:2px 0}
  table.bt td.planCell{font-variant-numeric:tabular-nums}
  table.bt td.planCell .hsup{cursor:help}
@@ -273,7 +273,10 @@
  .bsl{display:inline-flex;align-items:center;gap:6px}.bsl input[type=range]{width:220px;accent-color:#E33D78}.bsl button{width:22px;height:24px;padding:0;border-radius:6px;background:#fff;color:#544273;border:1px solid rgba(84,66,115,.3);cursor:pointer}.bsl button:disabled,.bsl input:disabled{opacity:.4;cursor:default}.bsl b{font-weight:normal;min-width:44px;text-align:right;color:#1C0D2E}
  /* 22.12.2026: ручной ввод коробов (вид «Товары») — ползунок спроса в такой строке гаснет и блокируется */
  .bsl.man input[type=range]{accent-color:#94a3b8;filter:grayscale(1)}.bsl.man button{opacity:.45}.bsl.man b{color:#94a3b8}
- .bnum{display:inline-flex;align-items:center;gap:3px}.bnum .mreset{width:22px;height:24px;padding:0;border-radius:6px;background:#fff;color:#544273;border:1px solid rgba(84,66,115,.3);cursor:pointer;flex:none}.bnum .mreset:hover{border-color:#E33D78;color:#E33D78}
+ .bnum{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+ .bnum .mreset{width:22px;height:22px;padding:0;border-radius:6px;background:#fff;color:#544273;border:1px solid rgba(84,66,115,.3);cursor:pointer;flex:none;line-height:1}
+ .bnum .mreset:hover{border-color:#E33D78;color:#E33D78}
+ table.bt td.boxCell{white-space:nowrap}
  .chips{display:flex;flex-wrap:wrap;gap:8px}
  .chip{border:1.5px solid rgba(227,61,120,.35);background:#fdf2f7;color:#9d174d;border-radius:999px;padding:4px 10px;font-size:.9em}
  .chip button{background:none;border:0;color:#E33D78;cursor:pointer;margin-left:4px;padding:0 2px;font-size:.95em}
@@ -699,7 +702,7 @@ function build(){
         if(!lt||p.nobox||SEED[c]?.blocked||(SEED[c]&&!ACTIVE.has(c))||!(Number(p.box_qty)>0)) continue;
         const nPrev=lt.prev_weeks==null?2:lt.prev_weeks; let prev=0;
         for(let i=1;i<=nPrev;i++) prev+=PREV.get(addD(WEEK,-7*i)+'|'+p.product_id+'|'+c)||0;
-        cl.push({a:(Number(d?.ads_cluster)||0)*base,L:cov(lt)+(Number(lt.target_days)||0),at:(d?.available||0)+(d?.transit||0),bq:Number(p.box_qty),prev});
+        cl.push({a:Number(d?.ads_cluster)||0,L:cov(lt)+(Number(lt.target_days)||0),at:(d?.available||0)+(d?.transit||0),bq:Number(p.box_qty),prev});
       }
       if(cl.length){ const tot=m=>cl.reduce((s,x)=>s+Math.max(0,Math.ceil((x.a*m*x.L-x.at)/x.bq-1e-9)-x.prev),0);
         if(manBox<=0) kDem=0;
@@ -1003,13 +1006,13 @@ function renderLT(){
     const HP=BT_MODE==='prod';   // 21.12.2026: подсказка по спросу — только в виде «Товары» (решение владельца)
     h+=`<div class="boost">${HAS_BOOST?'':'<div class="hint bad">Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql — до него ползунки не сохраняются</div>'}`
       +`<div class="bmode"><button class="btn2 ${BT_MODE==='grp'?'on':''}" onclick="btMode('grp')">Группы</button><button class="btn2 ${BT_MODE==='prod'?'on':''}" onclick="btMode('prod')">Товары</button><input id="btq" placeholder="Поиск по артикулу / названию" value="${esc(BT_Q)}" oninput="btSearch(this.value)"></div>`
-      +`<table class="bt"><colgroup><col style="width:${HP?'16%':'40%'}">${HP?'<col style="width:14%"><col style="width:8%"><col style="width:13%">':''}<col style="width:${HP?'36%':'45%'}"><col style="width:${HP?'13%':'15%'}"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th>${HP?'<th title="Темп по неделям, шт/дн: первые две недели — авто-темп ((остаток + в пути + поставка недели) ÷ 14 дн, править нельзя), третья — план дня (правится)">Темп, шт/дн<span class="hleg">авто · авто · правка</span></th>':''}${HP?'<th title="Хватит ли запаса до поставки — по кластерам: 🔴 меньше недели, 🟡 меньше нормы (14 дн), 🟢 в норме; наведение — списки кластеров">Хватит</th>':''}${HP?'<th title="План дня недели / факт последней закрытой недели, шт/дн">План / факт<span class="hleg">шт/дн</span></th>':''}<th>Корректировка спроса, %</th><th>Коробов <span class="mute">/ шт</span></th></tr>`
+      +`<table class="bt"><colgroup><col style="width:${HP?'16%':'40%'}">${HP?'<col style="width:14%"><col style="width:8%"><col style="width:12%">':''}<col style="width:${HP?'34%':'45%'}"><col style="width:${HP?'16%':'15%'}"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th>${HP?'<th title="Темп по неделям, шт/дн: первые две недели — авто-темп ((остаток + в пути + поставка недели) ÷ 14 дн, править нельзя), третья — план дня (правится)">Темп, шт/дн<span class="hleg">авто · авто · правка</span></th>':''}${HP?'<th title="Хватит ли запаса до поставки — по кластерам: 🔴 меньше недели, 🟡 меньше нормы (14 дн), 🟢 в норме; наведение — списки кластеров">Хватит</th>':''}${HP?'<th title="План дня недели / факт последней закрытой недели, шт/дн">План / факт<span class="hleg">шт/дн</span></th>':''}<th>Корректировка спроса, %</th><th>Коробов <span class="mute">/ шт</span></th></tr>`
       +pg.map(it=>{ const k=it.key.replace(/'/g,'&#39;').replace(/"/g,'&quot;'), slDis=!bEd||it.man;
-        // 22.12.2026: в виде «Товары» число коробов можно вписать руками; тогда ползунок спроса гаснет и блокируется, рядом — «↺»
+        // 22.12.2026: в виде «Товары» число коробов можно вписать руками (чип как у темпа); тогда ползунок спроса гаснет и блокируется, рядом — «↺»
         const boxCell=(HP&&bEd&&!it.nobox)
-          ?`<span class="bnum"><input class="num" type="number" min="0" step="1" value="${it.box}" title="Впишите нужное число коробов — спрос подстроится под него, ползунок спроса заблокируется" onchange="setManBox(${it.pid},this.value)">${it.man?`<button type="button" class="mreset" title="Вернуть к расчётному значению и разблокировать ползунок" onclick="setManBox(${it.pid},'')">↺</button>`:''}</span>`
+          ?`<span class="bnum"><input class="hrate" type="number" min="0" step="1" value="${it.box}" title="Впишите нужное число коробов — спрос подстроится под него, ползунок спроса заблокируется" onchange="setManBox(${it.pid},this.value)">${it.man?`<button type="button" class="mreset" title="Вернуть к расчётному значению и разблокировать ползунок" onclick="setManBox(${it.pid},'')">↺</button>`:''}</span>`
           :nf.format(it.box);
-        return `<tr><td title="${it.title}">${it.offer?`<span class="rnp-link" title="Рука на пульсе — открыть" onclick="openRnp(event,'${String(it.offer).replace(/'/g,'&#39;').replace(/"/g,'&quot;')}')">${it.name}</span>`:it.name}${it.note||''}</td>${HP?`<td class="tempoCell">${it.hint.tempo||''}</td><td class="hintCell">${it.hint.light||''}</td><td class="planCell">${it.hint.plan||''}</td>`:''}<td><span class="bsl${it.man?' man':''}"><button type="button" ${slDis?'':'disabled'} onclick="setBoost('${k}',${it.v-5})">−</button><input type="range" min="-100" max="100" step="5" value="${it.v}" ${slDis?'':'disabled'} oninput="this.parentNode.querySelector('b').textContent=(this.value>0?'+':'')+this.value+'%'" onchange="setBoost('${k}',this.value)"><button type="button" ${slDis?'':'disabled'} onclick="setBoost('${k}',${it.v+5})">+</button><b>${it.v>0?'+':''}${it.v}%</b></span></td><td>${boxCell}${it.qty!=null&&it.qty>0?` <span class="mute">/ ${nf.format(it.qty)}</span>`:''}</td></tr>`; }).join('')
+        return `<tr><td title="${it.title}">${it.offer?`<span class="rnp-link" title="Рука на пульсе — открыть" onclick="openRnp(event,'${String(it.offer).replace(/'/g,'&#39;').replace(/"/g,'&quot;')}')">${it.name}</span>`:it.name}${it.note||''}</td>${HP?`<td class="tempoCell">${it.hint.tempo||''}</td><td class="hintCell">${it.hint.light||''}</td><td class="planCell">${it.hint.plan||''}</td>`:''}<td><span class="bsl${it.man?' man':''}"><button type="button" ${slDis?'disabled':''} onclick="setBoost('${k}',${it.v-5})">−</button><input type="range" min="-100" max="100" step="5" value="${it.v}" ${slDis?'disabled':''} oninput="this.parentNode.querySelector('b').textContent=(this.value>0?'+':'')+this.value+'%'" onchange="setBoost('${k}',this.value)"><button type="button" ${slDis?'disabled':''} onclick="setBoost('${k}',${it.v+5})">+</button><b>${it.v>0?'+':''}${it.v}%</b></span></td><td class="boxCell">${boxCell}${it.qty!=null&&it.qty>0?` <span class="mute">/ ${nf.format(it.qty)}</span>`:''}</td></tr>`; }).join('')
       +(items.length>LT_PER?Array.from({length:LT_PER-pg.length},()=>`<tr class="pad"><td colspan="${HP?6:3}"></td></tr>`).join(''):'')
       +(items.length?'':`<tr><td colspan="${HP?6:3}" class="mute">Ничего не найдено</td></tr>`)
       +`</table>${items.length>LT_PER?pagerHtml(BT_PAGE,pages,items.length,'btPage'):''}</div>`;
