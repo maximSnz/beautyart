@@ -942,15 +942,18 @@ function weekState(p,W,R){
   const box=Number(p.box_qty)||0, sumAds=S(p.rows,r=>r.ads)||1, cells=CELLS_W(), i=cells.indexOf(W);
   const zero=[],less=[],ok=[]; let n=0;
   p.rows.forEach(r=>{ const lt=WLT[r.c]; if(!(r.ads>0)||!lt||r.blocked||r.inactive) return;
-    const rc=R*r.ads/sumAds; if(!(rc>0)) return;
     const Ar=autoRatesRow(p,r);                                          // авто-темп ЭТОГО склада
+    // 22.12.2026: на неделях авто-темпа (1–2) запас тратится СВОИМ темпом склада — cover = запас ÷ (запас ÷ 14) = ровно 14 дн,
+    // ложных красных нет; на 3-й неделе — темп владельца × доля спроса (там красный = ваш темп)
+    const rc=(i<LOCK_W)?Ar[i]:R*r.ads/sumAds;
     let stock=(r.av||0)+(r.tr||0);
     cells.forEach((w,j)=>{ if(j>=i) return;
       stock+=supBoxes(p,r,w)*box;                                        // поставка недели w пришла
       const pr=(j<LOCK_W&&Ar[j]!=null)?Ar[j]:rateOf(p,w,0);              // продажи до W: у первых двух — авто-темп склада, дальше — ручной
       stock-=pr*7; });
     stock+=supBoxes(p,r,W)*box;                                          // поставка этой недели
-    const cover=stock/rc, tgt=Number(lt.target_days)||0;
+    if(i>=LOCK_W&&!(rc>0)) return;                                       // ручной темп 0 — кластер не показываем
+    const cover=rc>0?Math.round(stock/rc*100)/100:0, tgt=Number(lt.target_days)||0;   // до 0,01 дн: иначе авто-недели (ровно 14) уходят в «меньше нормы» из-за плавающей точки
     const date=addD(W,Math.floor(Math.max(0,cover)));                    // дата обнуления — от поставки (начало недели W)
     n++; const o={c:r.c,cover,tgt,date};
     if(cover<WK_DAYS) zero.push({...o,miss:WK_DAYS-cover}); else if(cover<tgt) less.push({...o,miss:tgt-cover}); else ok.push({...o,over:cover-tgt});
