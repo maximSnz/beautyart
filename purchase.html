@@ -929,25 +929,34 @@ const supBoxes=(p,r,w)=>{ const sw=supWeekForW(w);
 // хватит ли запаса на неделе W при ручном темпе — ПО КЛАСТЕРАМ: остаток + поставки (заявки недель ≤ W−7) − продажи до W
 // 🔴 хватает меньше 7 дн (обнулимся внутри недели), 🟡 меньше нормы (запас в день поставки, 14 дн), 🟢 в норме
 const WK_DAYS=7, LOCK_W=2;   // 21.12.2026: первые две недели — авто-темп (поля заблокированы)
+// авто-темп первых двух недель — ПО КЛАСТЕРУ (22.12.2026, решение владельца): (остаток склада + в пути + его поставка) ÷ 14, цепочкой.
+// Раньше считался от общего запаса товара — у мелких складов выходил в разы выше их спроса, и запас «съедался» (красный при живом остатке).
+function autoRatesRow(p,r){
+  const box=Number(p.box_qty)||0, cells=CELLS_W(), tgt=14;
+  let stock=(r.av||0)+(r.tr||0);
+  return cells.map((W,i)=>{ if(i>=LOCK_W) return null; stock+=supBoxes(p,r,W)*box;
+    const R=Math.max(0, stock/tgt); stock-=R*7; return R; });
+}
 function weekState(p,W,R){
   if(!(R>0)) return null;
   const box=Number(p.box_qty)||0, sumAds=S(p.rows,r=>r.ads)||1, cells=CELLS_W(), i=cells.indexOf(W);
-  const A=autoRates(p);   // темп заблокированных недель — чтобы вычесть их продажи (21.12.2026: раньше брался ручной = 0 → запас был завышен)
   const zero=[],less=[],ok=[]; let n=0;
   p.rows.forEach(r=>{ const lt=WLT[r.c]; if(!(r.ads>0)||!lt||r.blocked||r.inactive) return;
     const rc=R*r.ads/sumAds; if(!(rc>0)) return;
+    const Ar=autoRatesRow(p,r);                                          // авто-темп ЭТОГО склада
     let stock=(r.av||0)+(r.tr||0);
     cells.forEach((w,j)=>{ if(j>=i) return;
       stock+=supBoxes(p,r,w)*box;                                        // поставка недели w пришла
-      const pr=(j<LOCK_W&&A[j]!=null)?A[j]:rateOf(p,w,0);                // продажи до W: у первых двух недель — авто-темп, дальше — ручной
-      stock-=pr*7*(r.ads/sumAds); });
-    stock+=supBoxes(p,r,W)*box;                                           // поставка этой недели
+      const pr=(j<LOCK_W&&Ar[j]!=null)?Ar[j]:rateOf(p,w,0);              // продажи до W: у первых двух — авто-темп склада, дальше — ручной
+      stock-=pr*7; });
+    stock+=supBoxes(p,r,W)*box;                                          // поставка этой недели
     const cover=stock/rc, tgt=Number(lt.target_days)||0;
-    n++; const o={c:r.c,cover,tgt};
+    const date=addD(W,Math.floor(Math.max(0,cover)));                    // дата обнуления — от поставки (начало недели W)
+    n++; const o={c:r.c,cover,tgt,date};
     if(cover<WK_DAYS) zero.push({...o,miss:WK_DAYS-cover}); else if(cover<tgt) less.push({...o,miss:tgt-cover}); else ok.push({...o,over:cover-tgt});
   });
   if(!n) return null;
-  zero.sort((a,b)=>b.miss-a.miss); less.sort((a,b)=>b.miss-a.miss); ok.sort((a,b)=>a.over-b.over);
+  zero.sort((a,b)=>a.cover-b.cover); less.sort((a,b)=>b.miss-a.miss); ok.sort((a,b)=>a.over-b.over);
   return {n,zero,less,ok,best:ok.length?ok[0].over:null};
 }
 // план дня недели (для справки в строке недели) и факт последней закрытой недели, шт/дн
@@ -979,7 +988,7 @@ function hintParts(p){
     const supLbl= sw===WEEK?'Поставка (наш расчёт)':(sw>WEEK?'Поставка (заявка не создана)':'Поставка (согласовано)');
     const rows=[[supLbl, sb?`${nf.format(sb)} кор. = ${nf.format(sb*box)} шт`:'нет'],null];
     if(h){
-      if(h.zero.length) rows.push([`🔴 хватит меньше недели (${WK_DAYS} дн) — ${h.zero.length} кл.`,'',null,true], ...h.zero.map(o=>['  '+o.c, `−${r(o.miss)} дн`,'r']));
+      if(h.zero.length) rows.push([`🔴 обнулится раньше ${WK_DAYS} дн — ${h.zero.length} кл.`,'',null,true], ...h.zero.map(o=>['  '+o.c, ddmm(o.date),'r']));
       if(h.less.length) rows.push([`🟡 меньше нормы (запас ${r(h.less[0].tgt)} дн) — ${h.less.length} кл.`,'',null,true], ...h.less.map(o=>['  '+o.c, r(o.cover)+' дн','y']));
       if(h.ok.length) rows.push([`🟢 хватает (≥ ${r(h.ok[0].tgt)} дн) — ${h.ok.length} кл.`,'',null,true], ...h.ok.map(o=>['  '+o.c, r(o.cover)+' дн','g']));
     }

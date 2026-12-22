@@ -1068,7 +1068,7 @@ function weekState(p,W,R){
     const pr=(j<LOCK_W&&A[j]!=null)?A[j]:rateOfW(p,w,0);               // продажи до W: у первых двух недель — авто-темп, дальше — ручной
     stock-=pr*7; });
   stock+=supBoxes(p,W)*box;                                             // поставка этой недели
-  const cover=stock/R, tgt=Number(WLT&&WLT.target_days)||0, o={c:'WB в целом',cover,tgt};
+  const cover=stock/R, tgt=Number(WLT&&WLT.target_days)||0, o={c:'WB в целом',cover,tgt,date:addD(W,Math.floor(Math.max(0,cover)))};
   const zero=[],less=[],ok=[];
   if(cover<WK_DAYS) zero.push({...o,miss:WK_DAYS-cover}); else if(cover<tgt) less.push({...o,miss:tgt-cover}); else ok.push({...o,over:cover-tgt});
   return {n:1,zero,less,ok};
@@ -1088,7 +1088,7 @@ function hintParts(p){
     const supLbl= sw===WEEK?'Поставка (наш расчёт)':(sw>WEEK?'Поставка (заявка не создана)':'Поставка (согласовано)');
     const rows=[[supLbl, sb?`${nf.format(sb)} кор. = ${nf.format(sb*box)} шт`:'нет'],null];
     if(h){
-      if(h.zero.length) rows.push([`🔴 хватит меньше недели (${WK_DAYS} дн)`, '−'+r(h.zero[0].miss)+' дн','r',true]);
+      if(h.zero.length) rows.push([`🔴 обнулится раньше ${WK_DAYS} дн`, ddmm(h.zero[0].date),'r',true]);
       else if(h.less.length) rows.push([`🟡 меньше нормы (запас ${r(h.less[0].tgt)} дн)`, r(h.less[0].cover)+' дн','y',true]);
       else if(h.ok.length) rows.push([`🟢 хватает (≥ ${r(h.ok[0].tgt)} дн)`, r(h.ok[0].cover)+' дн','g',true]);
     }
