@@ -684,6 +684,24 @@ function splitWeighted(w,T){
   parts.forEach(p=>{ out[p.i]=p.f; });
   return out;
 }
+// 22.12.2026 (решение владельца): раздача итога по кластерам. База — расчёт по кластеру (bcalc).
+// Излишек сверх суммы недоборов раскидывается по ОБОРАЧИВАЕМОСТИ (запас ÷ спрос, шт): участники — все
+// кластеры со спросом, планка K подбирается так, чтобы сумма прибавок = излишку; у кого запас уже выше
+// планки — 0 (переполненные не дотариваются, пока остальные не догонят). Урезание — пропорционально расчёту.
+function distributeBoxes(okRows,elig,btot,T,box){
+  if(!(T>0)) return;
+  if(T<=btot){ const a=splitWeighted(elig.map(r=>r.bcalc),T); elig.forEach((r,i)=>{ r.calc=a[i]; }); return; }
+  elig.forEach(r=>{ r.calc=r.bcalc; });                                        // база — расчёт по кластеру
+  const S=T-btot, pool=okRows.filter(r=>r.ads>0);                              // излишек; участники — все со спросом (в т.ч. база 0)
+  if(!(box>0)||!pool.length) return;
+  const stockOf=r=>(r.av||0)+(r.tr||0)+(r.calc||0)*box, goal=S*box;            // запас после базы, шт
+  const gap=K=>pool.reduce((s,r)=>s+Math.max(0,K*r.ads-stockOf(r)),0);
+  let lo=0,hi=1; while(gap(hi)<goal) hi*=2;                                    // K: O(log)
+  for(let it=0;it<80;it++){ const mid=(lo+hi)/2; if(gap(mid)<goal) lo=mid; else hi=mid; }
+  const K=(lo+hi)/2;
+  const a=splitWeighted(pool.map(r=>Math.max(0,K*r.ads-stockOf(r))/box),S);     // прибавка, коробов; сумма ровно S
+  pool.forEach((r,i)=>{ r.calc=(r.calc||0)+a[i]; });
+}
 function build(){
   const st=ST(), live=!st||st==='draft';
   // неделя перенесена из Google Sheets (строки без снимка): недостающие кластеры не дополняем расчётом
@@ -737,7 +755,7 @@ function build(){
       const btot=elig.reduce((s,r)=>s+r.bcalc,0);
       const T=manBox!=null?manBox:Math.max(0,Math.ceil(btot*(1+boostOf(p)/100)-1e-9));
       okRows.forEach(r=>{ r.calc=0; });
-      if(T>0){ const pool=btot>0?elig:okRows.filter(r=>r.ads>0); if(pool.length){ const a=splitWeighted(pool.map(r=>btot>0?r.bcalc:r.ads),T); pool.forEach((r,i)=>{ r.calc=a[i]; }); } }
+      if(T>0) distributeBoxes(okRows,elig,btot,T,Number(p.box_qty)||0);   // база — расчёт; излишек — по оборачиваемости (22.12.2026)
     }
     rows.forEach(r=>{ const line=LINES.get(p.product_id+'|'+r.c);
       r.req=live&&r.blocked?0:live&&!imported?(r.manual?line.requested_boxes:(r.calc||0)):(line?.requested_boxes??0);
