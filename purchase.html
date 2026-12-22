@@ -311,13 +311,14 @@
  /* ячейки заявки (17.11.2026): подсветка при наведении и карточка-подсказка */
  #t1 td.n{transition:background-color .18s,color .18s}
  #t1 td.n.hl{background-color:rgba(227,61,120,.06);color:#E33D78}
- .ptip{position:fixed;z-index:9999;min-width:220px;max-width:360px;background:rgba(28,13,46,.95);color:#fff;border-radius:12px;padding:8px 12px;font-size:12px;line-height:1.32;box-shadow:0 12px 32px rgba(28,13,46,.35);pointer-events:none;opacity:0;transform:translateY(6px);transition:opacity .16s,transform .16s;backdrop-filter:blur(6px)}
+ .ptip{position:fixed;z-index:9999;min-width:220px;max-width:430px;background:rgba(28,13,46,.95);color:#fff;border-radius:12px;padding:8px 12px;font-size:12px;line-height:1.32;box-shadow:0 12px 32px rgba(28,13,46,.35);pointer-events:none;opacity:0;transform:translateY(6px);transition:opacity .16s,transform .16s;backdrop-filter:blur(6px)}
  .ptip.on{opacity:1;transform:none}
  .ptip .h{font-size:1.05em;margin-bottom:6px;color:#fde047}
  .ptip table{border-collapse:collapse;width:100%}.ptip td{padding:1px 0;border:0;background:none;color:#e2e8f0}.ptip td.v{text-align:right;padding-left:14px;white-space:nowrap;color:#fff}
  .ptip .g{color:#4ade80!important}.ptip .r{color:#f87171!important}.ptip .y{color:#fde047!important}.ptip .m{color:#94a3b8;margin-top:6px;font-size:.9em}
  .ptip tr.rg td{color:#4ade80!important}.ptip tr.gap td{height:10px;padding:0}
  .ptip tr.big td{padding-top:4px;border-top:1px solid rgba(255,255,255,.18);font-size:1.02em}
+ .ptip tr.ch td{color:#94a3b8;font-size:.85em;padding-bottom:1px}
  @media (prefers-reduced-motion:reduce){#t1 td.n,.ptip{transition:none}}
  #tn tr.mgroup td{background:rgba(125,54,115,.1)}
  .card.dl{cursor:pointer} .card.dl:hover{border-color:#E33D78}
@@ -955,7 +956,7 @@ function weekState(p,W,R){
     if(i>=LOCK_W&&!(rc>0)) return;                                       // ручной темп 0 — кластер не показываем
     const cover=rc>0?Math.round(stock/rc*100)/100:0, tgt=Number(lt.target_days)||0;   // до 0,01 дн: иначе авто-недели (ровно 14) уходят в «меньше нормы» из-за плавающей точки
     const date=addD(W,Math.floor(Math.max(0,cover)));                    // дата обнуления — от поставки (начало недели W)
-    n++; const o={c:r.c,cover,tgt,date};
+    n++; const o={c:r.c,cover,tgt,date,ads:r.ads,ideal:stock/14};   // ads — спрос кластера, ideal — «идеальный темп на 14 дней» (запас ÷ 14)
     if(cover<WK_DAYS) zero.push({...o,miss:WK_DAYS-cover}); else if(cover<tgt) less.push({...o,miss:tgt-cover}); else ok.push({...o,over:cover-tgt});
   });
   if(!n) return null;
@@ -991,11 +992,11 @@ function hintParts(p){
     const supLbl= sw===WEEK?'Поставка (наш расчёт)':(sw>WEEK?'Поставка (заявка не создана)':'Поставка (согласовано)');
     const rows=[[supLbl, sb?`${nf.format(sb)} кор. = ${nf.format(sb*box)} шт`:'нет'],null];
     if(h){
-      if(h.zero.length) rows.push([`🔴 обнулится раньше ${WK_DAYS} дн — ${h.zero.length} кл.`,'',null,true], ...h.zero.map(o=>['  '+o.c, ddmm(o.date),'r']));
-      if(h.less.length) rows.push([`🟡 меньше нормы (запас ${r(h.less[0].tgt)} дн) — ${h.less.length} кл.`,'',null,true], ...h.less.map(o=>['  '+o.c, r(o.cover)+' дн','y']));
-      if(h.ok.length) rows.push([`🟢 хватает (≥ ${r(h.ok[0].tgt)} дн) — ${h.ok.length} кл.`,'',null,true], ...h.ok.map(o=>['  '+o.c, r(o.cover)+' дн','g']));
+      if(h.zero.length) rows.push([`🔴 обнулится раньше ${WK_DAYS} дн — ${h.zero.length} кл.`,'',null,true], ...h.zero.map(o=>['  '+o.c, ddmm(o.date),'r',0,[r(o.ads), r(o.ideal)]]));
+      if(h.less.length) rows.push([`🟡 меньше нормы (запас ${r(h.less[0].tgt)} дн) — ${h.less.length} кл.`,'',null,true], ...h.less.map(o=>['  '+o.c, r(o.cover)+' дн','y',0,[r(o.ads), r(o.ideal)]]));
+      if(h.ok.length) rows.push([`🟢 хватает (≥ ${r(h.ok[0].tgt)} дн) — ${h.ok.length} кл.`,'',null,true], ...h.ok.map(o=>['  '+o.c, r(o.cover)+' дн','g',0,[r(o.ads), r(o.ideal)]]));
     }
-    const ti=HINT_TIPS.push({h:`Неделя ${ddmm(w)} · темп ${r(R)} шт/дн ${locked?'(авто)':'(ручной)'}`, rows, m:`Поставка недели: ${sw===WEEK?'наша заявка недели '+ddmm(sw):(sw>WEEK?'заявка недели '+ddmm(sw)+' ещё не создана':'согласовано по заявке недели '+ddmm(sw))} — ${sb?nf.format(sb)+' кор':'нет'}. План дня ${r(wkPlanRateW(p,w))}, факт последней закрытой недели ${r(factW)}. Пока только показ: расчёт заказа не меняется`})-1;
+    const ti=HINT_TIPS.push({h:`Неделя ${ddmm(w)} · темп ${r(R)} шт/дн ${locked?'(авто)':'(ручной)'}`, cols:h?['Спрос, шт/дн','Темп 14 дн, шт/дн']:null, rows, m:`Поставка недели: ${sw===WEEK?'наша заявка недели '+ddmm(sw):(sw>WEEK?'заявка недели '+ddmm(sw)+' ещё не создана':'согласовано по заявке недели '+ddmm(sw))} — ${sb?nf.format(sb)+' кор':'нет'}. План дня ${r(wkPlanRateW(p,w))}, факт последней закрытой недели ${r(factW)}. Пока только показ: расчёт заказа не меняется`})-1;
     const dotS=['g','y','r'].map(k=>`<i class="${k}${lit.includes(k)?' on':''}"></i>`).join('');
     tempo.push(`<div class="hr"><span class="hrl">${ddmm(w)}</span>`
       +(locked
@@ -1443,7 +1444,7 @@ function exportCorr(){
   XLSX.writeFile(wb,`Корректировка_потребности_${ENTITY}_${monthOfWeek(WEEK)}.xlsx`);
 }
 // карточка-подсказка ячеек таблицы заявки; ячейка без своей подсказки показывает title
-function ptipHtml(o){return `${o.t!=null?`<div>${esc(o.t)}</div>`:''}${o.h!=null?`<div class="h">${esc(o.h)}</div>`:''}${o.rows?`<table>${o.rows.map(r=>{if(!r) return '<tr class="gap"><td colspan="2"></td></tr>'; const [l,v,c,big]=r; return `<tr class="${[big?'big':'',c==='G'?'rg':''].join(' ').trim()}"><td>${esc(l).replace(/^ {2}/,'&nbsp;&nbsp;&nbsp;')}</td><td class="v ${c&&c!=='G'?c:''}">${esc(String(v))}</td></tr>`;}).join('')}</table>`:''}${o.m?`<div class="m">${esc(o.m)}</div>`:''}`;}
+function ptipHtml(o){const nx=o.cols?o.cols.length:0, span=2+nx, head=o.cols?`<tr class="ch"><td></td><td class="v"></td>${o.cols.map(c=>`<td class="v">${esc(c)}</td>`).join('')}</tr>`:''; return `${o.t!=null?`<div>${esc(o.t)}</div>`:''}${o.h!=null?`<div class="h">${esc(o.h)}</div>`:''}${o.rows?`<table>${head}${o.rows.map(r=>{if(!r) return `<tr class="gap"><td colspan="${span}"></td></tr>`; const [l,v,c,big]=r; const xs=r[4]||[]; if(big&&nx) return `<tr class="big"><td colspan="${span}">${esc(l)}</td></tr>`; return `<tr class="${[big?'big':'',c==='G'?'rg':''].join(' ').trim()}"><td>${esc(l).replace(/^ {2}/,'&nbsp;&nbsp;&nbsp;')}</td><td class="v ${c&&c!=='G'?c:''}">${esc(String(v))}</td>${xs.map(x=>`<td class="v">${esc(String(x))}</td>`).join('')}</tr>`;}).join('')}</table>`:''}${o.m?`<div class="m">${esc(o.m)}</div>`:''}`;}
 let CTIPS=[];
 function ptipBind(){ ptipOn(document.getElementById('t1'),'td.n',td=>td.dataset.ti!=null?TIPS[+td.dataset.ti]:td.dataset.tt?{t:td.dataset.tt}:null); }
 function ptipOn(box,sel,get){
