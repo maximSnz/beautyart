@@ -901,12 +901,19 @@ function hintTip(lbl,rate,h){
 let RATES={};
 const ratesLoad=()=>{ try{ RATES=JSON.parse(localStorage.getItem('ba_rates_'+ENTITY)||'{}')||{}; }catch(e){ RATES={}; } };
 const rateKey=(pid,w)=>pid+'|'+w;
+// 22.12.2026: темп 3-й недели — настройка заявки, хранится в неделе (demand_boost, ключ «r:<product_id>|<неделя>»);
+// localStorage остаётся запасным (старые недели без r:-ключей).
+const rateDbKey=(pid,w)=>'r:'+pid+'|'+w;
+const ratesFromWeek=()=>{ const b=(WEEKS[WEEK]&&WEEKS[WEEK].demand_boost)||{}; Object.keys(b).forEach(k=>{ if(k.slice(0,2)==='r:'){ const v=Number(b[k]); if(Number.isFinite(v)) RATES[k.slice(2)]=v; } }); };
 const rateOf=(p,w,def)=>{ const v=RATES[rateKey(p.product_id,w)]; return v==null?def:Number(v); };
-function setRate(el){
+async function setRate(el){
   const pid=el&&el.dataset?el.dataset.pid:null, w=el&&el.dataset?el.dataset.w:null; if(pid==null||!w) return;
-  const raw=String(el.value).trim().replace(',','.');
-  if(raw==='') delete RATES[rateKey(pid,w)]; else { const n=Number(raw); if(Number.isFinite(n)&&n>=0) RATES[rateKey(pid,w)]=n; }
+  const raw=String(el.value).trim().replace(',','.'), rk=rateKey(pid,w);
+  if(raw==='') delete RATES[rk]; else { const n=Number(raw); if(Number.isFinite(n)&&n>=0) RATES[rk]=n; }
   try{ localStorage.setItem('ba_rates_'+ENTITY,JSON.stringify(RATES)); }catch(e){}
+  // сразу пишем в неделю (как и остальные настройки заявки)
+  if(ST()==='draft'){ const nb={...BOOST()}, dk=rateDbKey(pid,w); if(raw===''||!Number.isFinite(Number(raw))) delete nb[dk]; else nb[dk]=Number(raw);
+    if(WEEKS[WEEK]) WEEKS[WEEK].demand_boost=nb; try{ await patchWeek({demand_boost:nb}); }catch(e){fail(e);} }
   renderLT();
 }
 // поставка недели W в коробках (всего по товару) — ровно та же база, что в светофоре и авто-темпе:
@@ -958,7 +965,7 @@ function autoRates(p){
 }
 // три раздельные колонки (21.12.2026): темп по неделям · светофор «хватит» · план / факт
 function hintParts(p){
-  ratesLoad();
+  ratesLoad(); ratesFromWeek();
   const box=Number(p.box_qty)||0, factW=((BEST[p.product_id]?.all?.[BEST_W[4]])||0)/7;   // «факт» для справки — последняя закрытая неделя ÷ 7
   const A=autoRates(p), cells=CELLS_W(), tempo=[], light=[], plan=[];
   cells.forEach((w,i)=>{
@@ -1669,59 +1676,52 @@ async function addLT(c){
   WLT[c]={cluster:c,force_majeure_days:0,approval_days:0,supplier_to_ff_days:0,ff_assembly_days:0,ff_to_ozon_days:0,acceptance_days:0,target_days:0,prev_weeks:2};
   await setLT(c,'prev_weeks',2);
 }
-function setBoost(g,v){
-  v=Math.max(-100,Math.min(100,Math.round((Number(v)||0)/5)*5));   // 16.12.2026: ползунок спроса — и в минус
-  const st=ST(); if(!HAS_BOOST||(st&&st!=='draft')) return;
-  const nb={...BOOST()}, k=SMGR+'|'+g; if(v) nb[k]=v; else delete nb[k];
-  if(!st){ BOOST_NEW=nb; build(); render(); return; }
-  SET_BOOST=nb; build(); render();   // 16.12.2026: спрос менеджера, применяется по «Сохранить»
-}
-// 22.12.2026 (просьба владельца): ручная правка коробов в настройках (вид «Товары»). Пустое значение — вернуть расчёт
-// (кнопка «↺» рядом с числом) и разблокировать ползунок спроса. Хранится вместе со спросом — в demand_boost недели.
-function setManBox(pid,v){
+// 22.12.2026: настройки заявки (ползунок, методика, ручной итог) пишутся СРАЗУ при изменении — без «Сохранить»;
+// «Сохранить» остаётся подушкой безопасности. Общие настройки приоритетны: при их смене ручные правки по кластерам
+// сбрасываются (по таким строкам пишем requested_boxes = новый расчёт).
+async function saveBoost(mut, resetMan){
   if(!HAS_BOOST) return;
   const st=ST(); if(st&&st!=='draft') return;
+  const nb={...(st?BOOST():BOOST_NEW)};
+  mut(nb);
+  if(!st){ BOOST_NEW=nb; build(); render(); return; }
+  if(WEEKS[WEEK]) WEEKS[WEEK].demand_boost=nb;
+  try{ await patchWeek({demand_boost:nb}); }catch(e){fail(e);}   // пишем сразу, до отрисовки
+  build();
+  if(resetMan){
+    const now=new Date().toISOString(), rows=[];
+    MODEL.forEach(p=>p.rows.forEach(r=>{ if(r.manual) rows.push(lineRow(p,r,{requested_boxes:r.calc||0,calc_boxes:r.calc,updated_at:now})); }));
+    if(rows.length){ try{ await upsert('purchase_lines',rows,'week,product_id,cluster'); rows.forEach(x=>{ const k=x.product_id+'|'+x.cluster; if(LINES.has(k)) LINES.set(k,{...LINES.get(k),requested_boxes:x.requested_boxes,calc_boxes:x.calc_boxes}); }); }catch(e){fail(e);} }
+  }
+  build(); render();
+}
+function setBoost(g,v){
+  v=Math.max(-100,Math.min(100,Math.round((Number(v)||0)/5)*5));   // 16.12.2026: ползунок спроса — и в минус
+  const k=SMGR+'|'+g;
+  saveBoost(nb=>{ if(v) nb[k]=v; else delete nb[k]; }, true);
+}
+// 22.12.2026 (просьба владельца): ручная правка коробов в настройках (вид «Товары»). Пустое значение — вернуть расчёт
+// (кнопка «↺» рядом с числом) и разблокировать ползунок. Хранится в demand_boost недели (ключ «m1|n:<id>»).
+function setManBox(pid,v){
+  if(!HAS_BOOST) return;
   const p=PROD.find(x=>x.product_id===pid); if(!p||p.nobox) return;
   const s=String(v==null?'':v).trim(), n=s===''?null:Math.max(0,Math.round(Number(s)));
   if(n!=null&&!isFinite(n)) return;
-  const key=mgrOf(p)+'|n:'+pid, nb={...BOOST()};
-  if(n==null) delete nb[key]; else nb[key]=n;
-  if(!st){ BOOST_NEW=nb; build(); render(); return; }
-  SET_BOOST=nb; build(); render();
+  const key=mgrOf(p)+'|n:'+pid;
+  saveBoost(nb=>{ if(n==null) delete nb[key]; else nb[key]=n; }, true);
 }
-// «Сохранить» в настройках (16.12.2026): до черновика — создать заявку, в черновике — сохранить расчёт и закрыть
+// «Сохранить» в настройках: подушка безопасности — настройки уже записаны сразу (saveBoost); здесь помечаем
+// «заявка создана» и закрываем окно.
 async function setSave(){
   const st=ST();
-  if(!st){ await createWeek(); if(WEEKS[WEEK]){ await markCreated(SMGR); closeSet(); await loadWeek(); } return; }   // 16.12.2026: перечитываем неделю — галочка и состав заявки сразу
+  if(!st){ await createWeek(); if(WEEKS[WEEK]){ await markCreated(SMGR); closeSet(); await loadWeek(); } return; }
   if(st!=='draft'){ closeSet(); return; }
-  const bo=SET_BOOST;   // 16.12.2026: методика и спрос — в одном словаре недели (demand_boost), ключи «m1|…» / «m2|…»
-  const cur=WEEKS[WEEK]?WEEKS[WEEK].demand_boost:BOOST_NEW;
-  const changed=bo!=null&&JSON.stringify(bo||{})!==JSON.stringify(cur||{});
-  let resetMan=false;
-  if(changed && MODEL.some(p=>p.rows.some(r=>r.manual)))
-    resetMan=confirm('Методика/спрос изменились, а в заявке есть ручные правки по кластерам.\n\nОК — пересчитать заявку по новому расчёту (ручные правки сбросятся).\nОтмена — оставить ручные правки как есть.');
-  const nb={...(bo!=null?bo:BOOST()), [SMGR+'|created']:true};   // 16.12.2026: сохранение расчёта = заявка менеджера создана
-  try{
-    await patchWeek({demand_boost:nb});
-    if(WEEKS[WEEK]) WEEKS[WEEK].demand_boost=nb;
-    if(resetMan){
-      SET_BOOST=null; build();                                   // расчёт уже с новыми настройками
-      const now=new Date().toISOString(), rows=[];
-      MODEL.forEach(p=>p.rows.forEach(r=>{ if(r.manual) rows.push(lineRow(p,r,{requested_boxes:r.calc||0,calc_boxes:r.calc,updated_at:now})); }));
-      if(rows.length) await upsert('purchase_lines',rows,'week,product_id,cluster');
-    }
-  }catch(e){fail(e);}
-  SET_BOOST=null;
+  const nb={...BOOST(), [SMGR+'|created']:true};   // 16.12.2026: сохранение расчёта = заявка менеджера создана
+  try{ await patchWeek({demand_boost:nb}); if(WEEKS[WEEK]) WEEKS[WEEK].demand_boost=nb; }catch(e){fail(e);}
   closeSet();
-  await loadWeek();   // 16.12.2026: перечитываем неделю — галочка «заявка создана» и состав заявки обновляются сразу, без ручной перезагрузки
+  await loadWeek();
 }
-async function setMode(v){
-  if(!HAS_MODE) return;
-  const st=ST();
-  if(!st){ BOOST_NEW={...BOOST_NEW,[SMGR+'|mode']:v}; build(); render(); return; }
-  if(st!=='draft') return;
-  SET_BOOST={...BOOST(), [SMGR+'|mode']:v}; build(); render();   // 16.12.2026: методика менеджера, применяется по «Сохранить»
-}
+function setMode(v){ if(!HAS_MODE) return; saveBoost(nb=>{ nb[SMGR+'|mode']=v; }, true); }
 // создание недели-черновика с текущими настройками (16.12.2026: без confirm — вызывается «Сохранить» в настройках)
 async function createWeek(){
   if(WEEK>MAXW) return;   // дальше следующей недели заявку не создаём

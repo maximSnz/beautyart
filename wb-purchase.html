@@ -894,6 +894,8 @@ function renderPal(){
 function openSet(){ SET_MODE=null; SET_BOOST=null; document.getElementById('setModal').classList.add('on'); build(); render(); }
 function openSetForCreate(){ openSet(); }   // «Создать заявку» — то же окно (WB ведёт один менеджер — Илья)
 function closeSet(){ document.getElementById('setModal').classList.remove('on'); if(SET_MODE!=null||SET_BOOST!=null){ SET_MODE=null; SET_BOOST=null; build(); render(); } }   // закрытие без «Сохранить» — откат
+// «Сохранить» в настройках: подушка безопасности — настройки уже записаны сразу (saveSettings); здесь помечаем
+// «заявка создана» и закрываем окно.
 async function setSave(){
   const st=ST(), err=document.getElementById('err'); err.textContent='';
   if(!st){
@@ -905,23 +907,8 @@ async function setSave(){
     SET_MODE=null; SET_BOOST=null; closeSet(); await loadBase(); await loadWeek(); return;
   }
   if(st!=='draft'){ closeSet(); return; }
-  const bo=SET_BOOST, mo=SET_MODE;
-  const curB=WEEKS[WEEK]?.demand_boost||{}, curM=WEEKS[WEEK]?.demand_mode||MODE_NEW;
-  const changed=(bo!=null&&JSON.stringify(bo)!==JSON.stringify(curB))||(mo!=null&&mo!==curM);
-  let resetMan=false;
-  if(changed&&MODEL.some(p=>p.manual))
-    resetMan=confirm('Методика и спрос изменились, а в заявке есть ручные правки по размерам.\n\nОК — пересчитать заявку по новому расчёту (ручные правки сбросятся).\nОтмена — оставить ручные правки как есть.');
-  try{
-    const patch={...((mo!=null&&HAS_MODE)?{demand_mode:mo}:{}),...((bo!=null&&HAS_BOOST)?{demand_boost:bo}:{})};
-    if(Object.keys(patch).length) await patchWeek(patch);
-    if(WEEKS[WEEK]){ if(mo!=null&&HAS_MODE) WEEKS[WEEK].demand_mode=mo; if(bo!=null&&HAS_BOOST) WEEKS[WEEK].demand_boost=bo; }
-    if(resetMan){
-      SET_MODE=null; SET_BOOST=null; build();
-      const now=new Date().toISOString(), rows=[];
-      MODEL.forEach(p=>{ if(p.manual) rows.push(lineRow(p,{requested_boxes:p.calc||0,calc_boxes:p.calc,updated_at:now})); });
-      if(rows.length) await upsert('wb_purchase_lines',rows,'week,chrt_id');
-    }
-  }catch(e){fail(e);}
+  const nb={...BOOST(), 'm1|created':true};
+  try{ await patchWeek({demand_boost:nb}); if(WEEKS[WEEK]) WEEKS[WEEK].demand_boost=nb; }catch(e){fail(e);}
   SET_MODE=null; SET_BOOST=null; closeSet(); await loadWeek();
 }
 // флаги заявки (как на Ozon): «создана» / «отправлена» — в demand_boost недели; WB ведёт один менеджер (ключ m1)
@@ -1043,12 +1030,19 @@ function hintTip(lbl,rate,h){
 let RATES={};
 const ratesLoad=()=>{ try{ RATES=JSON.parse(localStorage.getItem('ba_rates_wb')||'{}')||{}; }catch(e){ RATES={}; } };
 const rateKey=(id,w)=>id+'|'+w;
+// 22.12.2026: темп 3-й недели — настройка заявки, хранится в неделе (demand_boost, ключ «r:<chrt_id>|<неделя>»);
+// localStorage остаётся запасным.
+const rateDbKey=(id,w)=>'r:'+id+'|'+w;
+const ratesFromWeek=()=>{ const b=(WEEKS[WEEK]&&WEEKS[WEEK].demand_boost)||{}; Object.keys(b).forEach(k=>{ if(k.slice(0,2)==='r:'){ const v=Number(b[k]); if(Number.isFinite(v)) RATES[k.slice(2)]=v; } }); };
 const rateOfW=(p,w,def)=>{ const v=RATES[rateKey(p.chrt_id,w)]; return v==null?def:Number(v); };
-function setRate(el){
+async function setRate(el){
   const id=el&&el.dataset?el.dataset.id:null, w=el&&el.dataset?el.dataset.w:null; if(id==null||!w) return;
-  const raw=String(el.value).trim().replace(',','.');
-  if(raw==='') delete RATES[rateKey(id,w)]; else { const n=Number(raw); if(Number.isFinite(n)&&n>=0) RATES[rateKey(id,w)]=n; }
+  const raw=String(el.value).trim().replace(',','.'), rk=rateKey(id,w);
+  if(raw==='') delete RATES[rk]; else { const n=Number(raw); if(Number.isFinite(n)&&n>=0) RATES[rk]=n; }
   try{ localStorage.setItem('ba_rates_wb',JSON.stringify(RATES)); }catch(e){}
+  // сразу пишем в неделю (как и остальные настройки заявки)
+  if(ST()==='draft'){ const nb={...BOOST()}, dk=rateDbKey(id,w); if(raw===''||!Number.isFinite(Number(raw))) delete nb[dk]; else nb[dk]=Number(raw);
+    if(WEEKS[WEEK]) WEEKS[WEEK].demand_boost=nb; try{ await patchWeek({demand_boost:nb}); }catch(e){fail(e);} }
   renderLT();
 }
 const supWeekForW=w=>addD(w,-7);                       // поставка недели W — заявка недели W−7
@@ -1082,7 +1076,7 @@ function weekState(p,W,R){
 // план дня недели (для справки и старта третьей недели), шт/дн
 const wkPlanRateW=(p,w)=>{ let s=0; for(let i=0;i<7;i++) s+=pDay(p.chrt_id,addD(w,i)); return s/7; };
 function hintParts(p){
-  ratesLoad();
+  ratesLoad(); ratesFromWeek();
   const box=Number(p.box_qty)||0, factW=((BEST[p.chrt_id]?.all?.[BEST_W[4]])||0)/7;
   const A=autoRates(p), cells=CELLS_W(), tempo=[], light=[], plan=[];
   cells.forEach((w,i)=>{
@@ -1316,19 +1310,28 @@ async function setLT(f,v){
   if(st==='draft'){ try{ await patchWeek({[f]:WLT[f]}); WEEKS[WEEK]={...WEEKS[WEEK],[f]:WLT[f]}; }catch(e){fail(e);} }
   build(); render();
 }
-function setMode(v){
-  if(!HAS_MODE) return;
-  const st=ST();
-  if(!st){ MODE_NEW=v; build(); render(); return; }
-  if(st!=='draft') return;
-  SET_MODE=v; build(); render();   // 21.12.2026: применяется по «Сохранить» (как на Ozon)
+// 22.12.2026: настройки заявки WB (ползунок, методика) пишутся СРАЗУ при изменении — без «Сохранить»;
+// «Сохранить» остаётся подушкой. Общие настройки приоритетны: ручные правки по размерам сбрасываются.
+async function saveSettings(mutB, modeV, resetMan){
+  const st=ST(); if(st&&st!=='draft') return;
+  const nb={...(st?BOOST():BOOST_NEW)}; if(mutB) mutB(nb);
+  const md = modeV!=null ? modeV : (st?(WEEKS[WEEK]&&WEEKS[WEEK].demand_mode||MODE_NEW):MODE_NEW);
+  if(!st){ BOOST_NEW=nb; MODE_NEW=md; build(); render(); return; }
+  if(WEEKS[WEEK]){ WEEKS[WEEK].demand_boost=nb; if(HAS_MODE) WEEKS[WEEK].demand_mode=md; }
+  const patch={}; if(HAS_BOOST) patch.demand_boost=nb; if(HAS_MODE) patch.demand_mode=md;
+  try{ await patchWeek(patch); }catch(e){fail(e);}   // пишем сразу, до отрисовки
+  build();
+  if(resetMan && MODEL.some(p=>p.manual)){
+    const now=new Date().toISOString(), rows=[];
+    MODEL.forEach(p=>{ if(p.manual){ rows.push(lineRow(p,{requested_boxes:p.calc||0,calc_boxes:p.calc,updated_at:now})); p.req=p.calc||0; p.manual=false; if(LINES.has(p.chrt_id)) LINES.set(p.chrt_id,{...LINES.get(p.chrt_id),calc_boxes:p.calc,requested_boxes:p.req}); } });
+    if(rows.length){ try{ await upsert('wb_purchase_lines',rows,'week,chrt_id'); }catch(e){fail(e);} }
+  }
+  build(); render();
 }
+function setMode(v){ if(!HAS_MODE) return; saveSettings(null, v, true); }
 function setBoost(g,v){
   v=Math.max(-100,Math.min(100,Math.round((Number(v)||0)/5)*5));   // 21.12.2026: и в минус — снижение спроса (как на Ozon)
-  const st=ST(); if(!HAS_BOOST||(st&&st!=='draft')) return;
-  const nb={...BOOST()}; if(v) nb[g]=v; else delete nb[g];
-  if(!st){ BOOST_NEW=nb; build(); render(); return; }
-  SET_BOOST=nb; build(); render();   // 21.12.2026: применяется по «Сохранить»
+  saveSettings(nb=>{ if(v) nb[g]=v; else delete nb[g]; }, null, true);
 }
 async function setExcl(id,v){
   if(!HAS_EXCL) return;
