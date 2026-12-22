@@ -315,7 +315,7 @@
  .ptip.on{opacity:1;transform:none}
  .ptip .h{font-size:1.05em;margin-bottom:6px;color:#fde047}
  .ptip table{border-collapse:collapse;width:100%}.ptip td{padding:1px 0;border:0;background:none;color:#e2e8f0}.ptip td.v{text-align:right;padding-left:14px;white-space:nowrap;color:#fff}
- .ptip .g{color:#4ade80!important}.ptip .r{color:#f87171!important}.ptip .y{color:#fde047!important}.ptip .m{color:#94a3b8;margin-top:6px;font-size:.9em}
+ .ptip .g{color:#4ade80!important}.ptip .r{color:#f87171!important}.ptip .y{color:#fde047!important}.ptip .m{color:#94a3b8;margin-top:6px;font-size:.9em}.ptip .mt{color:#94a3b8!important}
  .ptip tr.rg td{color:#4ade80!important}.ptip tr.gap td{height:10px;padding:0}
  .ptip tr.big td{padding-top:4px;border-top:1px solid rgba(255,255,255,.18);font-size:1.02em}
  .ptip tr.ch td{color:#94a3b8;font-size:.85em;padding-bottom:1px}
@@ -474,6 +474,7 @@ const LT_H=['Форс-мажор','Согласование','Поставщик
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nf=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1});
+const nf2=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});   // 23.12.2026: точный вывод — спрос бывает 0,04
 const rub=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
 const rnd=x=>Math.sign(x)*Math.round(Math.abs(x));
 const pad=n=>String(n).padStart(2,'0');
@@ -692,7 +693,7 @@ function distributeBoxes(okRows,elig,btot,T,box){
   if(!(T>0)) return;
   if(T<=btot){ const a=splitWeighted(elig.map(r=>r.bcalc),T); elig.forEach((r,i)=>{ r.calc=a[i]; }); return; }
   elig.forEach(r=>{ r.calc=r.bcalc; });                                        // база — расчёт по кластеру
-  const S=T-btot, pool=okRows.filter(r=>r.ads>0);                              // излишек; участники — все со спросом (в т.ч. база 0)
+  const S=T-btot, pool=okRows.filter(r=>r.ads>0&&!r.noShip);                   // излишек; участники — все со спросом, кроме «не возим»
   if(!(box>0)||!pool.length) return;
   const stockOf=r=>(r.av||0)+(r.tr||0)+(r.calc||0)*box, goal=S*box;            // запас после базы, шт
   const gap=K=>pool.reduce((s,r)=>s+Math.max(0,K*r.ads-stockOf(r)),0);
@@ -742,11 +743,16 @@ function build(){
       let bcalc=null;
       if(!noLt&&!inactive&&!p.nobox&&!blocked){ bcalc=Math.max(0,Math.ceil((src.ads*(cov(lt)+(Number(lt.target_days)||0))-(src.av+src.tr))/p.box_qty-1e-9)-prev); }
       if(!live) bcalc=line?line.calc_boxes:0; else if(blocked) bcalc=0;
+      // 23.12.2026 (решение владельца): минимальная поставка (1 коробка) не должна раздувать запас выше SHIP_MAX_DAYS —
+      // тогда не везём вовсе; кластер показываем в подсказке отдельным (серым) списком «не возим»
+      let noShip=false, shipDays=0;
+      if(live&&bcalc>0&&src.ads>0&&Number(p.box_qty)>0){ shipDays=Math.round((src.av+src.tr+Number(p.box_qty))/src.ads*10)/10;
+        if(shipDays>SHIP_MAX_DAYS){ bcalc=0; noShip=true; } }
       // черновик: «заявлено» идёт за расчётом; ручная правка — сохранённое ≠ расчёту на момент сохранения (решение 21.10.2026)
       const sc=line?.calc_boxes==null?null:Number(line.calc_boxes);
       const manual=!!line&&line.requested_boxes!=null&&!(sc!=null&&line.requested_boxes===sc);
       const noSnap=!live&&!!line&&line.ads==null;
-      rows.push({c,noSnap,blocked,manual:live&&!imported&&manual&&!blocked,ads:src.ads||0,av:src.av||0,tr:src.tr||0,prev,bcalc,calc:bcalc,req:0,dist:line?.distributed_boxes??null,noLt,inactive,dws:d?.days_without_sales});
+      rows.push({c,noSnap,blocked,manual:live&&!imported&&manual&&!blocked,ads:src.ads||0,av:src.av||0,tr:src.tr||0,prev,bcalc,calc:bcalc,noShip,shipDays,req:0,dist:line?.distributed_boxes??null,noLt,inactive,dws:d?.days_without_sales});
     }
     // раздача итога по кластерам (только живой расчёт: черновик или неделя без снимка)
     if(live){
@@ -948,6 +954,7 @@ const supBoxes=(p,r,w)=>{ const sw=supWeekForW(w);
 // хватит ли запаса на неделе W ПРИ ФАКТИЧЕСКОМ СПРОСЕ кластера — ПО КЛАСТЕРАМ: остаток + поставки (заявки недель ≤ W−7) − продажи до W
 // 🔴 хватает меньше 7 дн (обнулимся внутри недели), 🟡 меньше нормы (14 дн), 🟢 в норме; дни = запас ÷ фактический спрос кластера
 const WK_DAYS=7, LOCK_W=3;   // 22.12.2026: все три недели — авто-темп, поля заблокированы (темп 3-й недели тоже считается, а не вводится)
+const SHIP_MAX_DAYS=120;   // 23.12.2026 (решение владельца): коробку не везём, если запас после одной поставки вышел бы больше 120 дн
 // авто-темп первых двух недель — ПО КЛАСТЕРУ (22.12.2026, решение владельца): (остаток склада + в пути + его поставка) ÷ 14, цепочкой.
 // Раньше считался от общего запаса товара — у мелких складов выходил в разы выше их спроса, и запас «съедался» (красный при живом остатке).
 function autoRatesRow(p,r){
@@ -958,7 +965,7 @@ function autoRatesRow(p,r){
 }
 function weekState(p,W,R){
   const box=Number(p.box_qty)||0, cells=CELLS_W(), i=cells.indexOf(W);
-  const zero=[],less=[],ok=[]; let n=0;
+  const zero=[],less=[],ok=[],skip=[]; let n=0;
   p.rows.forEach(r=>{ const lt=WLT[r.c]; if(!(r.ads>0)||!lt||r.blocked||r.inactive) return;
     const Ar=autoRatesRow(p,r);                                          // авто-темп склада — для продаж прошлых недель в столбце «Темп»
     // 23.12.2026: дни светофора — по ФАКТИЧЕСКОМУ спросу кластера, а не по плановому темпу: cover = запас ÷ спрос.
@@ -971,13 +978,17 @@ function weekState(p,W,R){
       stock-=pr*7; });
     stock+=supBoxes(p,r,W)*box;                                          // поставка этой недели
     const cover=Math.round(stock/rc*100)/100, tgt=Number(lt.target_days)||0;   // до 0,01 дн — против «шума» плавающей точки на границе нормы
+    n++;
+    if(r.noShip){ const ws=stock+box;                                     // «не возим» (23.12.2026): отдельным списком — запас вышел бы больше нормы отгрузки
+      skip.push({c:r.c,cover:Math.round(ws/rc*100)/100,tgt,ads:r.ads,ideal:ws/14}); return; }
     const date=addD(W,Math.floor(Math.max(0,cover)));                    // дата обнуления — от поставки (начало недели W)
-    n++; const o={c:r.c,cover,tgt,date,ads:r.ads,ideal:stock/14};   // ads — спрос кластера, ideal — «идеальный темп на 14 дней» (запас ÷ 14)
+    const o={c:r.c,cover,tgt,date,ads:r.ads,ideal:stock/14};   // ads — спрос кластера, ideal — «идеальный темп на 14 дней» (запас ÷ 14)
     if(cover<WK_DAYS) zero.push({...o,miss:WK_DAYS-cover}); else if(cover<tgt) less.push({...o,miss:tgt-cover}); else ok.push({...o,over:cover-tgt});
   });
   if(!n) return null;
   zero.sort((a,b)=>a.cover-b.cover); less.sort((a,b)=>b.miss-a.miss); ok.sort((a,b)=>a.over-b.over);
-  return {n,zero,less,ok,best:ok.length?ok[0].over:null};
+  skip.sort((a,b)=>a.cover-b.cover);
+  return {n,zero,less,ok,skip,best:ok.length?ok[0].over:null};
 }
 // план дня недели (для справки в строке недели) и факт последней закрытой недели, шт/дн
 const wkPlanRateW=(p,w)=>{ let s=0; for(let i=0;i<7;i++) s+=pDay(p.product_id,addD(w,i)); return s/7; };
@@ -1003,14 +1014,15 @@ function hintParts(p){
     const locked=i<LOCK_W, R=locked?Math.round((A[i]||0)*10)/10:rateOf(p,w,start);
     const h=weekState(p,w,R), sw=supWeekForW(w), sb=weekBoxes(p,w);
     const lit=!h?'g':(h.zero.length?'r':'')+(h.less.length?'y':'')+(!h.zero.length&&!h.less.length?'g':'');
-    const r=f=>nf.format(Math.round(f*10)/10);
+    const r=f=>nf.format(Math.round(f*10)/10), r2=f=>nf2.format(Math.round(f*100)/100);   // 23.12.2026: спрос — до 0,01 (0,04 не выглядит как «0»)
     // подсказка — списки кластеров (как в прежнем виде), плюс поставка этой недели
     const supLbl= sw===WEEK?'Поставка (наш расчёт)':(sw>WEEK?'Поставка (заявка не создана)':'Поставка (согласовано)');
     const rows=[[supLbl, sb?`${nf.format(sb)} кор. = ${nf.format(sb*box)} шт`:'нет'],null];
     if(h){
-      if(h.zero.length) rows.push([`🔴 обнулится раньше ${WK_DAYS} дн — ${h.zero.length} кл.`,'',null,true], ...h.zero.map(o=>['  '+o.c, ddmm(o.date),'r',0,[r(o.ads), r(o.ideal)]]));
-      if(h.less.length) rows.push([`🟡 меньше нормы (запас ${r(h.less[0].tgt)} дн) — ${h.less.length} кл.`,'',null,true], ...h.less.map(o=>['  '+o.c, r(o.cover)+' дн','y',0,[r(o.ads), r(o.ideal)]]));
-      if(h.ok.length) rows.push([`🟢 хватает (≥ ${r(h.ok[0].tgt)} дн) — ${h.ok.length} кл.`,'',null,true], ...h.ok.map(o=>['  '+o.c, r(o.cover)+' дн','g',0,[r(o.ads), r(o.ideal)]]));
+      if(h.zero.length) rows.push([`🔴 обнулится раньше ${WK_DAYS} дн — ${h.zero.length} кл.`,'',null,true], ...h.zero.map(o=>['  '+o.c, ddmm(o.date),'r',0,[r2(o.ads), r2(o.ideal)]]));
+      if(h.less.length) rows.push([`🟡 меньше нормы (запас ${r(h.less[0].tgt)} дн) — ${h.less.length} кл.`,'',null,true], ...h.less.map(o=>['  '+o.c, r(o.cover)+' дн','y',0,[r2(o.ads), r2(o.ideal)]]));
+      if(h.ok.length) rows.push([`🟢 хватает (≥ ${r(h.ok[0].tgt)} дн) — ${h.ok.length} кл.`,'',null,true], ...h.ok.map(o=>['  '+o.c, r(o.cover)+' дн','g',0,[r2(o.ads), r2(o.ideal)]]));
+      if(h.skip.length) rows.push([`⚪ не возим — запас вышел бы больше ${SHIP_MAX_DAYS} дн — ${h.skip.length} кл.`,'',null,true], ...h.skip.map(o=>['  '+o.c, r(o.cover)+' дн','mt',0,[r2(o.ads), r2(o.ideal)]]));
     }
     const ti=HINT_TIPS.push({h:`Неделя ${ddmm(w)} · темп ${r(R)} шт/дн ${locked?'(авто)':'(ручной)'}`, cols:h?['Спрос, шт/дн','Темп 14 дн, шт/дн']:null, rows, m:`Поставка недели: ${sw===WEEK?'наша заявка недели '+ddmm(sw):(sw>WEEK?'заявка недели '+ddmm(sw)+' ещё не создана':'согласовано по заявке недели '+ddmm(sw))} — ${sb?nf.format(sb)+' кор':'нет'}. План дня ${r(wkPlanRateW(p,w))}, факт последней закрытой недели ${r(factW)}. Пока только показ: расчёт заказа не меняется`})-1;
     const dotS=['g','y','r'].map(k=>`<i class="${k}${lit.includes(k)?' on':''}"></i>`).join('');
@@ -1052,7 +1064,7 @@ function renderLT(){
     const HP=BT_MODE==='prod';   // 21.12.2026: подсказка по спросу — только в виде «Товары» (решение владельца)
     h+=`<div class="boost">${HAS_BOOST?'':'<div class="hint bad">Нужен SQL 2026-11-17_purchase_weeks_demand_boost.sql — до него ползунки не сохраняются</div>'}`
       +`<div class="bmode"><button class="btn2 ${BT_MODE==='grp'?'on':''}" onclick="btMode('grp')">Группы</button><button class="btn2 ${BT_MODE==='prod'?'on':''}" onclick="btMode('prod')">Товары</button><input id="btq" placeholder="Поиск по артикулу / названию" value="${esc(BT_Q)}" oninput="btSearch(this.value)"></div>`
-      +`<table class="bt"><colgroup><col style="width:${HP?'16%':'40%'}">${HP?'<col style="width:14%"><col style="width:8%"><col style="width:12%">':''}<col style="width:${HP?'34%':'45%'}"><col style="width:${HP?'16%':'15%'}"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th>${HP?'<th title="Темп по неделям, шт/дн: все три недели — авто-темп ((остаток + в пути + поставка недели) ÷ 14 дн, править нельзя)">Темп, шт/дн<span class="hleg">авто · авто · авто</span></th>':''}${HP?'<th title="Хватит ли запаса до поставки при фактическом спросе кластера: 🔴 меньше недели, 🟡 меньше нормы (14 дн), 🟢 в норме; наведение — списки кластеров">Хватит</th>':''}${HP?'<th title="План дня недели / факт последней закрытой недели, шт/дн">План / факт<span class="hleg">шт/дн</span></th>':''}<th title="Ползунок правит ИТОГ коробов по товару: +N% — на столько больше базового расчёта; по кластерам итог раздаётся пропорционально базовому расчёту (перетаренные с расчётом 0 остаются 0). Спрос при этом не меняется.">Корректировка заявки, %</th><th>Коробов <span class="mute">/ шт</span></th></tr>`
+      +`<table class="bt"><colgroup><col style="width:${HP?'16%':'40%'}">${HP?'<col style="width:14%"><col style="width:8%"><col style="width:12%">':''}<col style="width:${HP?'34%':'45%'}"><col style="width:${HP?'16%':'15%'}"></colgroup><tr><th>${BT_MODE==='grp'?'Группа товаров':'Товар'}</th>${HP?'<th title="Темп по неделям, шт/дн: все три недели — авто-темп ((остаток + в пути + поставка недели) ÷ 14 дн, править нельзя)">Темп, шт/дн<span class="hleg">авто · авто · авто</span></th>':''}${HP?'<th title="Хватит ли запаса до поставки при фактическом спросе кластера: 🔴 меньше недели, 🟡 меньше нормы (14 дн), 🟢 в норме; серым — «не возим» (коробка раздула бы запас); наведение — списки кластеров">Хватит</th>':''}${HP?'<th title="План дня недели / факт последней закрытой недели, шт/дн">План / факт<span class="hleg">шт/дн</span></th>':''}<th title="Ползунок правит ИТОГ коробов по товару: +N% — на столько больше базового расчёта; по кластерам итог раздаётся пропорционально базовому расчёту (перетаренные с расчётом 0 остаются 0). Спрос при этом не меняется.">Корректировка заявки, %</th><th>Коробов <span class="mute">/ шт</span></th></tr>`
       +pg.map(it=>{ const k=it.key.replace(/'/g,'&#39;').replace(/"/g,'&quot;'), slDis=!bEd||it.man;
         // 22.12.2026: в виде «Товары» число коробов можно вписать руками (чип как у темпа); тогда ползунок спроса гаснет и блокируется, рядом — «↺»
         const boxCell=(HP&&bEd&&!it.nobox)
@@ -1149,7 +1161,7 @@ function renderT1(){
         if(r.blocked) continue; // запрещённый кластер — не показываем (17.11.2026)
         const calcTxt=r.blocked?'<span class="bad" title="Заказ в кластер запрещён (справочник кластеров)">запрещён</span>':r.inactive?'<span class="mute">нет у Ozon</span>':r.noLt?'<span class="bad">нет сроков</span>':p.nobox?dash:nf.format(r.calc);
         const edR=ed&&!p.nobox&&!r.blocked;
-        h+=`<tr${r.keep?'':' class="mute"'}><td>${esc(r.c)}</td><td class="n">${r.noSnap?dash:nf.format(r.ads)}</td><td class="n">${r.noSnap?dash:r.av}</td><td class="n">${r.noSnap?dash:r.tr}</td><td class="n">${r.noSnap&&!r.prev?dash:r.prev}</td><td class="n">${r.calc==null&&r.noSnap?dash:calcTxt}</td>
+        h+=`<tr${r.keep?'':' class="mute"'}><td>${esc(r.c)}</td><td class="n">${r.noSnap?dash:nf2.format(r.ads)}</td><td class="n">${r.noSnap?dash:r.av}</td><td class="n">${r.noSnap?dash:r.tr}</td><td class="n">${r.noSnap&&!r.prev?dash:r.prev}</td><td class="n">${r.calc==null&&r.noSnap?dash:calcTxt}</td>
           <td class="n">${edR?`<input class="num" type="number" min="0" step="1" value="${r.req}" title="${r.manual?'Изменено вручную; очистите поле, чтобы вернуть к расчёту':'Идёт за расчётом'}" onchange="setReq(${p.product_id},'${esc(r.c)}',this.value)">${r.manual?'<div class="mute" style="font-size:.75em">✎ вручную</div>':''}`:r.req}</td>
           ${dist?`<td class="n">${edD&&!distDoneOf(p.m)?`<input class="num" type="number" min="0" step="1" value="${r.dist??0}" onchange="setDist(${p.product_id},'${esc(r.c)}',this.value)">`:(r.dist??0)}</td>`:''}</tr>`;
       }

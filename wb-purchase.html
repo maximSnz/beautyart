@@ -309,7 +309,7 @@
  .ptip.on{opacity:1;transform:none}
  .ptip .h{font-size:1.05em;margin-bottom:6px;color:#fde047}
  .ptip table{border-collapse:collapse;width:100%}.ptip td{padding:1px 0;border:0;background:none;color:#e2e8f0}.ptip td.v{text-align:right;padding-left:14px;white-space:nowrap;color:#fff}
- .ptip .g{color:#4ade80!important}.ptip .r{color:#f87171!important}.ptip .y{color:#fde047!important}.ptip .m{color:#94a3b8;margin-top:6px;font-size:.9em}
+ .ptip .g{color:#4ade80!important}.ptip .r{color:#f87171!important}.ptip .y{color:#fde047!important}.ptip .m{color:#94a3b8;margin-top:6px;font-size:.9em}.ptip .mt{color:#94a3b8!important}
  .ptip tr.rg td{color:#4ade80!important}.ptip tr.gap td{height:10px;padding:0}
  .ptip tr.big td{padding-top:4px;border-top:1px solid rgba(255,255,255,.18);font-size:1.02em}
  @media (prefers-reduced-motion:reduce){#t1 td.n,.ptip{transition:none}}
@@ -643,6 +643,9 @@ function build(){
     // коробы — вверх (как у Ozon, решение 21.10.2026)
     if(!p.nobox&&WLT) bcalc=Math.max(0,Math.ceil((src.ads*(cov(WLT)+(Number(WLT.target_days)||0))-(src.stock+src.transit))/p.box_qty-1e-9)-prev);
     if(!live) bcalc=line?line.calc_boxes:0;
+    // 23.12.2026 (решение владельца): минимальная поставка (1 коробка) не должна раздувать запас выше SHIP_MAX_DAYS — тогда не везём
+    let noShip=false;
+    if(live&&(bcalc||0)>0&&src.ads>0&&Number(p.box_qty)>0&&(src.stock+src.transit+Number(p.box_qty))/src.ads>SHIP_MAX_DAYS){ bcalc=0; noShip=true; }
     const sc0=line?.calc_boxes==null?null:Number(line.calc_boxes);
     const manual=!!line&&line.requested_boxes!=null&&!(sc0!=null&&line.requested_boxes===sc0);
     // итог = ВВЕРХ(база × (1 + %/100)); база 0 (перетарен) → 0
@@ -650,7 +653,7 @@ function build(){
     const req=live?(manual?line.requested_boxes:(calc||0)):(line?.requested_boxes??0);
     const keep=!!(src.ads>0||src.stock>0||src.transit>0||prev>0||(calc||0)>0||req>0||line);
     const s=SUP[p.chrt_id]||{};
-    return {...p,ads:src.ads,stock:src.stock,transit:src.transit,prev,calc,req,manual:live&&manual,keep,ff:s.ff_boxes||0,ag:s.agreed_boxes??null,fact:s.fact_boxes??null,debt:DEBT[p.chrt_id]||0,comment:s.comment||'',dist:DIST[p.chrt_id]||null,
+    return {...p,ads:src.ads,stock:src.stock,transit:src.transit,prev,calc,req,manual:live&&manual,keep,noShip,ff:s.ff_boxes||0,ag:s.agreed_boxes??null,fact:s.fact_boxes??null,debt:DEBT[p.chrt_id]||0,comment:s.comment||'',dist:DIST[p.chrt_id]||null,
       dem:{a28,best:bw,mode:live?md:null,bst:live?boostOf(p):0}};
   });
 }
@@ -1051,6 +1054,7 @@ const CELLS_W=()=>[0,7,14].map(k=>addD(keyOfMonday(new Date()),k));   // яче�
 const supBoxes=(p,w)=>{ const sw=supWeekForW(w); return sw===WEEK?(p.calc||0):(PREVW.get(sw+'|'+p.chrt_id)||0); };
 const weekBoxes=(p,w)=>supBoxes(p,w);
 const WK_DAYS=7, WK_TGT=14, LOCK_W=3;   // 🔴 меньше 7 дн, норма 14 дн; 22.12.2026: все три недели — авто-темп
+const SHIP_MAX_DAYS=120;   // 23.12.2026 (решение владельца): коробку не везём, если запас после поставки вышел бы больше 120 дн
 // авто-темп первых двух недель: только остатки и поставка, по цепочке (продажи первой недели вычитаются перед второй)
 function autoRates(p){
   const box=Number(p.box_qty)||0, cells=CELLS_W();
@@ -1083,7 +1087,7 @@ function hintParts(p){
   cells.forEach((w,i)=>{
     const start=wkPlanRateW(p,w)||factW;   // 22.12.2026: 3-я неделя тоже авто — старт оставлен на случай возврата ручного темпа
     const locked=i<LOCK_W, R=locked?Math.round((A[i]||0)*10)/10:rateOfW(p,w,start);
-    const h=weekState(p,w,R), sw=supWeekForW(w), sb=weekBoxes(p,w);
+    const h=p.noShip?null:weekState(p,w,R), sw=supWeekForW(w), sb=weekBoxes(p,w);
     const lit=!h?'g':(h.zero.length?'r':'')+(h.less.length?'y':'')+(!h.zero.length&&!h.less.length?'g':'');
     const r=f=>nf.format(Math.round(f*10)/10);
     const supLbl= sw===WEEK?'Поставка (наш расчёт)':(sw>WEEK?'Поставка (заявка не создана)':'Поставка (согласовано)');
@@ -1093,6 +1097,7 @@ function hintParts(p){
       else if(h.less.length) rows.push([`🟡 меньше нормы (запас ${r(h.less[0].tgt)} дн)`, r(h.less[0].cover)+' дн','y',true]);
       else if(h.ok.length) rows.push([`🟢 хватает (≥ ${r(h.ok[0].tgt)} дн)`, r(h.ok[0].cover)+' дн','g',true]);
     }
+    if(p.noShip) rows.push(['⚪ не возим: коробка дала бы запас больше '+SHIP_MAX_DAYS+' дн','','mt']);
     const ti=HINT_TIPS.push({h:`Неделя ${ddmm(w)} · темп ${r(R)} шт/дн ${locked?'(авто)':'(ручной)'}`, rows, m:`Поставка недели: ${sw===WEEK?'наша заявка недели '+ddmm(sw):(sw>WEEK?'заявка недели '+ddmm(sw)+' ещё не создана':'согласовано по заявке недели '+ddmm(sw))} — ${sb?nf.format(sb)+' кор':'нет'}. План дня ${r(wkPlanRateW(p,w))}, факт последней закрытой недели ${r(factW)}. Запас — по WB в целом: остатков по СЦ нет. Пока только показ: расчёт заказа не меняется`})-1;
     const dotS=['g','y','r'].map(k=>`<i class="${k}${lit.includes(k)?' on':''}"></i>`).join('');
     tempo.push(`<div class="hr"><span class="hrl">${ddmm(w)}</span>`
