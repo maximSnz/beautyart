@@ -176,6 +176,7 @@ const HD={apikey:ANON,Authorization:'Bearer '+ANON};
 let ROWS=[],PRICES={},META={};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const esc=s=>(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const vatText=v=>{const s=String(v??'').trim();return s?(s.endsWith('%')?s:s+'%'):'—';};
 async function go(){
   if(!await BA_AUTH.login(SUPABASE_URL,HD))return;
   document.getElementById('login').classList.add('hide');
@@ -207,7 +208,7 @@ function cells(r,cur){
   return `<td>${esc(r.offer_id)}</td><td>${esc(r.name)}</td>
     <td class="editable" title="Изменить короткое имя (для файлов отгрузки и «Для загрузки в ЛК»)" onclick="editText(${r.product_id},'short_name')">${esc(r.short_name||'—')}</td>
     <td class="editable" title="Изменить поставщика" onclick="editSup(${r.product_id})">${esc(r.supplier||'—')}</td>
-    <td class="editable" title="Изменить НДС" onclick="editVat(${r.product_id})">${esc(r.vat||'—')}</td>
+    <td class="editable" title="Изменить НДС" onclick="editVat(${r.product_id})">${esc(vatText(r.vat))}</td>
     <td><input type="checkbox" ${r.cz?'checked':''} onchange="setField(${r.product_id},'cz',this.checked)"></td>
     <td class="editable" title="Изменить ШК" onclick="editText(${r.product_id},'barcode')">${esc(r.barcode||'—')}</td>
     <td class="editable" title="Изменить ШК короба (для файла отгрузки)" onclick="editText(${r.product_id},'box_barcode')">${esc(r.box_barcode||'—')}</td>
@@ -256,9 +257,11 @@ async function editSup(pid){
 }
 async function editVat(pid){
   const row=ROWS.find(x=>x.product_id===pid); if(!row)return;
-  const val=prompt(`НДС для ${row.offer_id} (текущий: ${row.vat||'—'}):`, row.vat||'');
-  if(val===null)return; const v=val.trim(); if(v===(row.vat||''))return;
-  try{ await setField(pid,'vat',v); await saveMeta(pid,'vat',v); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
+  const cur=String(row.vat??'').trim();
+  const val=prompt(`НДС для ${row.offer_id} (текущий: ${cur||'—'}) — знак % добавится сам:`, cur);
+  if(val===null)return; const t=val.trim().replace(/\s+/g,''), v=t?(t.endsWith('%')?t:t+'%'):'';
+  if(v===cur)return;
+  try{ await setField(pid,'vat',v||null); await saveMeta(pid,'vat',v); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
 }
 const META_LABEL={short_name:'Короткое имя',supplier:'Поставщик',vat:'НДС',barcode:'ШК',box_barcode:'ШК короба',box_qty:'В коробе, шт',boxes_per_pallet:'На паллете, кор.'};
 async function editText(pid,field){
