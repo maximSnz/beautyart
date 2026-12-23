@@ -262,13 +262,11 @@ acc.forEach(a=>{
 // не документированы — берём любые вложенные объекты с type_id и accrued/amount. Ошибка — предупреждение, загрузка не падает.
 const niRows=[]; let niAcc=0;
 try{
-  const collect=(o,out)=>{ if(!o||typeof o!=='object')return; if(Array.isArray(o)){o.forEach(x=>collect(x,out));return;}
-    if(o.type_id!=null&&(o.accrued!=null||o.amount!=null)){out.push({type_id:o.type_id,amount:Number(o.accrued!=null?o.accrued:o.amount),qty:Number(o.quantity||o.qty||0)});return;}
-    for(const k of Object.keys(o)) collect(o[k],out); };
+  const feeAmt=f=>{const a=f&&f.accrued; return Number(a&&typeof a==='object'?a.amount:a)||0;};   // accrued = {amount,currency}
   acc.filter(a=>a.accrued_category==='NON_ITEM').forEach(a=>{ niAcc++;
-    const fees=[]; collect(a,fees);
+    const fees=[]; if(a.non_item_fee)fees.push(a.non_item_fee); if(Array.isArray(a.container_fees))fees.push(...a.container_fees);
     fees.forEach((f,i)=>{ const t=TYPES.get(f.type_id)||{ru:String(f.type_id)};
-      niRows.push({row_key:`api-ni|${a.accrual_id}|${f.type_id}|${i}`,charge_date:D,unit_number:a.unit_number?String(a.unit_number):null,charge_type:t.ru,amount:r2(f.amount),qty:f.qty}); });
+      niRows.push({row_key:`api-ni|${a.accrual_id}|${f.type_id}|${i}`,charge_date:(a.date?String(a.date).slice(0,10):D),unit_number:a.unit_number?String(a.unit_number):null,charge_type:t.ru,amount:r2(feeAmt(f)),qty:Number(f.quantity||0)}); });
   });
   console.log(`  без товара: начислений ${niAcc}, строк ${niRows.length}, итог ${nf(niRows.reduce((a,r)=>a+(r.amount||0),0))} ₽`);
 }catch(e){console.log('  без товара: не разобрано —',String(e.message||e));}
