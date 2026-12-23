@@ -146,8 +146,7 @@
     <div class="meta" id="meta">загрузка…</div>
     <div class="err" id="err"></div>
     <div class="toolbar">
-      <input id="q" placeholder="Поиск по названию / артикулу / артикулу WB / ШК" oninput="render()">
-      <button onclick="load()">⟳ Обновить</button>
+      <input id="q" placeholder="Поиск по названию / артикулу / артикулу WB / ШК упаковки" oninput="render()">
       <div class="legend"><span class="diff">&nbsp;желтым&nbsp;</span> — отличается от «Базы товаров Ozon» ИП (наведите) • 🕘 история • 🗄 архив</div>
     </div>
 
@@ -155,13 +154,13 @@
       <summary>🗄 Архив и ушедшие из WB (<span id="arcCount">0</span>)</summary>
       <div class="inner">
         <table class="pt"><thead><tr>
-          <th>Артикул</th><th>Название</th><th>Артикул WB</th><th>Поставщик</th><th>НДС</th><th>ЧЗ</th><th>ШК</th><th title="Штук в коробе WB">В коробе, шт</th><th title="Коробов на паллете">На паллете, кор.</th><th>Себестоимость, ₽</th><th>Действия</th>
+          <th>Артикул</th><th>Название</th><th>Артикул WB</th><th>Поставщик</th><th>НДС</th><th>ЧЗ</th><th title="Штрихкод упаковки товара">ШК упаковки</th><th title="Штук в коробе WB">В коробе, шт</th><th title="Коробов на паллете">На паллете, кор.</th><th>Себестоимость, ₽</th><th>Действия</th>
         </tr></thead><tbody id="arcBody"></tbody></table>
       </div>
     </details>
 
     <table id="t1" class="pt"><thead><tr>
-      <th>Артикул</th><th>Название</th><th>Артикул WB</th><th>Поставщик</th><th>НДС</th><th>ЧЗ</th><th>ШК</th><th title="Штук в коробе WB">В коробе, шт</th><th title="Коробов на паллете">На паллете, кор.</th><th>Себестоимость, ₽</th><th>Действия</th>
+      <th>Артикул</th><th>Название</th><th>Артикул WB</th><th>Поставщик</th><th>НДС</th><th>ЧЗ</th><th title="Штрихкод упаковки товара">ШК упаковки</th><th title="Штук в коробе WB">В коробе, шт</th><th title="Коробов на паллете">На паллете, кор.</th><th>Себестоимость, ₽</th><th>Действия</th>
     </tr></thead><tbody id="tb"></tbody></table>
   </div>
 </div>
@@ -233,7 +232,7 @@ function diffs(r){
   if(o.cost!=null&&o.cost!==curCost(r)) out.push('cost');
   return out;
 }
-const LBL={supplier:'Поставщик',vat:'НДС',cz:'ЧЗ',barcode:'ШК',box_qty:'В коробе, шт',boxes_per_pallet:'На паллете, кор.',cost:'Себестоимость'};
+const LBL={supplier:'Поставщик',vat:'НДС',cz:'ЧЗ',barcode:'ШК упаковки',box_qty:'В коробе, шт',boxes_per_pallet:'На паллете, кор.',cost:'Себестоимость'};
 function td(r,field,inner,click,extraCls=''){
   const o=ozOf(r), d=diffs(r).includes(field);
   const ov=field==='cost'?(o?.cost==null?'—':o.cost.toLocaleString('ru-RU')+' ₽'):field==='cz'?(o?.cz?'да':'нет'):field==='vat'?vatText(o?.vat):(o?.[field]??'—');
@@ -246,7 +245,7 @@ function cells(r){
     ${td(r,'supplier',esc(r.supplier||'—'),`editText(${r.chrt_id},'supplier')`)}
     ${td(r,'vat',esc(vatText(r.vat)),`editVat(${r.chrt_id})`)}
     ${td(r,'cz',`<input type="checkbox" ${r.cz?'checked':''} onchange="setCz(${r.chrt_id},this.checked)">`,'')}
-    <td title="ШК из карточки WB">${esc((r.barcodes||[]).join(', ')||'—')}</td>
+    <td title="ШК упаковки из карточки WB">${esc((r.barcodes||[]).join(', ')||'—')}</td>
     ${td(r,'box_qty',r.box_qty??'—',`editInt(${r.chrt_id},'box_qty')`)}
     ${td(r,'boxes_per_pallet',r.boxes_per_pallet??'—',`editInt(${r.chrt_id},'boxes_per_pallet')`)}
     ${td(r,'cost',c==null?'—':c.toLocaleString('ru-RU'),`editCost(${r.chrt_id})`,'cost')}`;
