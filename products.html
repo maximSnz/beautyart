@@ -21,6 +21,9 @@
  table.pt tr.mgroup:hover td{background:linear-gradient(90deg,rgba(125,54,115,.28),transparent)}
  table.pt tr.mgroup .tg{display:inline-block;width:18px;text-align:center;border:1px solid rgba(125,54,115,.4);border-radius:5px;margin-right:6px;font-size:.85em}
  table.pt tbody tr.prow:hover td{background:rgba(120,166,199,.08)}
+ /* незаполненные ячейки — розовая подсветка (23.12.2026) */
+ td.empty{background:rgba(227,61,120,.12)}
+ table.pt tbody tr.prow:hover td.empty{background:rgba(227,61,120,.2)}
  .hide{display:none}
  .meta{color:#94a3b8;font-size:.85em;margin:6px 0}
  .err{color:#E33D78;font-size:.9em;margin:8px 0}
@@ -145,7 +148,7 @@
     <div class="err" id="err"></div>
     <div class="toolbar">
       <input id="q" placeholder="Поиск по названию / артикулу" oninput="render()">
-      <div class="legend">🕘 история • 🗄 архив</div>
+      <div class="legend"><span class="empty" style="padding:0 4px;border-radius:4px">розовым</span> — не заполнено • 🕘 история • 🗄 архив</div>
     </div>
 
     <details class="arc" id="arcDetails">
@@ -210,17 +213,18 @@ async function load(){
     }catch(e){ if(a<3){await sleep(800*a);continue;} err.textContent='Ошибка загрузки: '+e.message; }
   }
 }
+const ec=(base,empty)=>base+(empty?' empty':'');
 function cells(r,cur){
   return `<td>${esc(r.offer_id)}</td><td>${esc(r.name)}</td>
-    <td class="editable" title="Изменить короткое имя (для файлов отгрузки и «Для загрузки в ЛК»)" onclick="editText(${r.product_id},'short_name')">${esc(r.short_name||'—')}</td>
-    <td class="editable" title="Изменить поставщика" onclick="editSup(${r.product_id})">${esc(r.supplier||'—')}</td>
-    <td class="editable" title="Изменить НДС" onclick="editVat(${r.product_id})">${esc(vatText(r.vat))}</td>
+    <td class="${ec('editable',!r.short_name)}" title="Изменить короткое имя (для файлов отгрузки и «Для загрузки в ЛК»)" onclick="editText(${r.product_id},'short_name')">${esc(r.short_name||'—')}</td>
+    <td class="${ec('editable',!r.supplier)}" title="Изменить поставщика" onclick="editSup(${r.product_id})">${esc(r.supplier||'—')}</td>
+    <td class="${ec('editable',!String(r.vat??'').trim())}" title="Изменить НДС" onclick="editVat(${r.product_id})">${esc(vatText(r.vat))}</td>
     <td><input type="checkbox" ${r.cz?'checked':''} onchange="setField(${r.product_id},'cz',this.checked)"></td>
-    <td class="editable" title="Изменить ШК упаковки" onclick="editText(${r.product_id},'barcode')">${esc(r.barcode||'—')}</td>
-    <td class="editable" title="Изменить ШК короба (для файла отгрузки)" onclick="editText(${r.product_id},'box_barcode')">${esc(r.box_barcode||'—')}</td>
-    <td class="editable" title="Изменить: штук в коробе Ozon" onclick="editInt(${r.product_id},'box_qty')">${r.box_qty??'—'}</td>
-    <td class="editable" title="Изменить: коробов на паллете" onclick="editInt(${r.product_id},'boxes_per_pallet')">${r.boxes_per_pallet??'—'}</td>
-    <td class="cost editable" title="Изменить цену" onclick="editCost(${r.product_id})">${cur?Number(cur.cost).toLocaleString('ru-RU'):'—'}</td>`;
+    <td class="${ec('editable',!r.barcode)}" title="Изменить ШК упаковки" onclick="editText(${r.product_id},'barcode')">${esc(r.barcode||'—')}</td>
+    <td class="${ec('editable',!r.box_barcode)}" title="Изменить ШК короба (для файла отгрузки)" onclick="editText(${r.product_id},'box_barcode')">${esc(r.box_barcode||'—')}</td>
+    <td class="${ec('editable',!r.box_qty)}" title="Изменить: штук в коробе Ozon" onclick="editInt(${r.product_id},'box_qty')">${r.box_qty??'—'}</td>
+    <td class="${ec('editable',!r.boxes_per_pallet)}" title="Изменить: коробов на паллете" onclick="editInt(${r.product_id},'boxes_per_pallet')">${r.boxes_per_pallet??'—'}</td>
+    <td class="${ec('cost editable',cur==null)}" title="Изменить цену" onclick="editCost(${r.product_id})">${cur?Number(cur.cost).toLocaleString('ru-RU'):'—'}</td>`;
 }
 let SUP_S=[],OPEN_S=new Set();   // группы поставщиков: по умолчанию все свёрнуты (23.12.2026)
 function toggleS(i){const s=SUP_S[i];OPEN_S.has(s)?OPEN_S.delete(s):OPEN_S.add(s);render();}
