@@ -62,6 +62,8 @@ do{const r=await ozon('/v1/finance/accrual/by-day',last_id?{date:d,last_id}:{dat
 console.log('начислений',acc.length);
 const fm={};acc.forEach(a=>{const k=a.accrued_category+' '+mask(a.unit_number);fm[k]=(fm[k]||0)+1;});
 console.log('Формат unit_number по категориям:');Object.entries(fm).sort((x,y)=>y[1]-x[1]).slice(0,15).forEach(([k,v])=>console.log('  '+k+': '+v));
+const niSample=acc.find(a=>a.accrued_category==='NON_ITEM');
+if(niSample)printShape('Устройство NON_ITEM[0] (для P&L):',shape(niSample)); else console.log('NON_ITEM-начислений за день нет');
 const posts=[...new Set(acc.filter(a=>a.accrued_category==='POSTING').map(a=>a.unit_number))];
 console.log('уникальных unit_number у POSTING:',posts.length);
 

@@ -254,15 +254,31 @@ acc.forEach(a=>{
   });
   else if(a.accrued_category==='ITEM')(a.item_fees?.fees||[]).forEach(f=>(f.fees||[]).forEach(s=>{const t=TYPES.get(s.type_id)||{code:String(s.type_id),ru:String(s.type_id)};
       push(a,f.sku,'t'+s.type_id,GROUP[t.code]||'',t.ru,num(s.accrued),Number(f.quantity||0),0);}));
-  else nonItem++;                                                                   // без товара (хранение, клики) — как CSV: не берём
+  else nonItem++;                                                                   // без товара (хранение, клики) — в марже по товарам не участвуют, но идут в P&L (ниже)
 });
+
+// Начисления БЕЗ товара (хранение, подписки, размещение и пр., accrued_category='NON_ITEM') — в марже по товарам не участвуют,
+// но нужны в P&L собственника (таблица ozon_charges_nonitem). Поля сбора (non_item_fee, container_fees и т. п.) в API
+// не документированы — берём любые вложенные объекты с type_id и accrued/amount. Ошибка — предупреждение, загрузка не падает.
+const niRows=[]; let niAcc=0;
+try{
+  const collect=(o,out)=>{ if(!o||typeof o!=='object')return; if(Array.isArray(o)){o.forEach(x=>collect(x,out));return;}
+    if(o.type_id!=null&&(o.accrued!=null||o.amount!=null)){out.push({type_id:o.type_id,amount:Number(o.accrued!=null?o.accrued:o.amount),qty:Number(o.quantity||o.qty||0)});return;}
+    for(const k of Object.keys(o)) collect(o[k],out); };
+  acc.filter(a=>a.accrued_category==='NON_ITEM').forEach(a=>{ niAcc++;
+    const fees=[]; collect(a,fees);
+    fees.forEach((f,i)=>{ const t=TYPES.get(f.type_id)||{ru:String(f.type_id)};
+      niRows.push({row_key:`api-ni|${a.accrual_id}|${f.type_id}|${i}`,charge_date:D,unit_number:a.unit_number?String(a.unit_number):null,charge_type:t.ru,amount:r2(f.amount),qty:f.qty}); });
+  });
+  console.log(`  без товара: начислений ${niAcc}, строк ${niRows.length}, итог ${nf(niRows.reduce((a,r)=>a+(r.amount||0),0))} ₽`);
+}catch(e){console.log('  без товара: не разобрано —',String(e.message||e));}
 // 01.12.2026: Ozon отменил «баллы за скидки» — commission.sale_commission в by-day за декабрь = 0,
 // а «Вознаграждение за продажу» переехало в posting.products[].commission.commission.
 // Читаем commission.commission, откат на sale_commission — для дней до 01.12.
 // Сверка 23.12.2026 (пробы по 01, 05, 10, 15, 20, 21.12 ИП и 01.12 ООО): по каждому товару и по сумме
 // расхождение с отчётом кабинета 0,000%. /v1/finance/accrual/postings type_id=69 — НЕ комиссия (расхождение в разы).
 console.log(`  начислений ${acc.length}, строк для базы ${chRows.length}; без товара пропущено ${nonItem}, SKU без артикула ${noOffer}, без даты заказа ${chRows.filter(r=>!r.event_date).length}`);
-{const noEv=chRows.filter(r=>!r.event_date).length;note(`Начисления: ${chRows.length} строк, итог ${nf(chRows.reduce((a,r)=>a+r.amount,0))} ₽; без товара (не в марже) ${nonItem}${noOffer?`; ⚠️ SKU без артикула ${noOffer}`:''}${noEv?`; без даты заказа ${noEv}`:''}`);}
+{const noEv=chRows.filter(r=>!r.event_date).length;note(`Начисления: ${chRows.length} строк, итог ${nf(chRows.reduce((a,r)=>a+r.amount,0))} ₽; без товара ${nonItem}, в P&L строк ${niRows.length}${noOffer?`; ⚠️ SKU без артикула ${noOffer}`:''}${noEv?`; без даты заказа ${noEv}`:''}`);}
 const dbCh=await sbAll(`ozon_charges?charge_date=eq.${D}&select=offer_id,group_name,charge_type,amount,qty,price,event_date&order=row_key`);
 if(dbCh.length){
   cmp('суммы артикул×тип (сверка с CSV)',sumBy(chRows,r=>r.offer_id+'|'+r.charge_type,r=>r.amount),sumBy(dbCh,r=>r.offer_id+'|'+r.charge_type,r=>Number(r.amount)));
@@ -271,6 +287,7 @@ if(dbCh.length){
   cmp('GMV (цена × штуки) по артикулам',gmv(chRows),gmv(dbCh),0.05);
 }else console.log('  начислений за день в базе нет — сверять не с чем');
 if(chRows.length){await sbWrite('DELETE',`ozon_charges?charge_date=eq.${D}`);await sbWrite('POST','ozon_charges?on_conflict=row_key',chRows);}
+if(niRows.length){try{await sbWrite('DELETE',`ozon_charges_nonitem?charge_date=eq.${D}`);await sbWrite('POST','ozon_charges_nonitem?on_conflict=row_key',niRows);}catch(e){console.log('  без товара: запись не удалась (нет таблицы ozon_charges_nonitem?) —',String(e.message||e));}}
 const postRows=[...new Map(posts.map(p=>[p.posting_number,{posting_number:p.posting_number,order_number:p.order_number||null,order_day:mskDay(p.in_process_at||p.created_at)}])).values()].concat(fetched);
 if(cacheTable&&postRows.length)await sbWrite('POST','ozon_postings?on_conflict=posting_number',postRows);
 
