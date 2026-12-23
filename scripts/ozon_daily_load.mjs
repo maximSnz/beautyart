@@ -248,7 +248,7 @@ acc.forEach(a=>{
       push(a,pr.sku,'sale',ret?'Возвраты':'Продажи',ret?'Возврат выручки':'Выручка',sp,q,q?num(c.seller_price)/q:0);
       if(num(c.bonus))push(a,pr.sku,'bonus',ret?'Возвраты':'Продажи','Баллы за скидки',num(c.bonus),q,0);
       if(num(c.coinvestment))push(a,pr.sku,'coinv',ret?'Возвраты':'Продажи','Программы партнёров',num(c.coinvestment),q,0);
-      const sc=num(c.sale_commission);if(sc)push(a,pr.sku,'comm','Вознаграждение Ozon',sc>0?'Возврат вознаграждения':'Вознаграждение за продажу',sc,q,0);}
+      const sc=num(c.commission)||num(c.sale_commission);if(sc)push(a,pr.sku,'comm','Вознаграждение Ozon',sc>0?'Возврат вознаграждения':'Вознаграждение за продажу',sc,q,0);}
     (pr.delivery?.services||[]).forEach(s=>{const t=TYPES.get(s.type_id)||{code:String(s.type_id),ru:String(s.type_id)};const v=num(s.accrued);
       push(a,pr.sku,'t'+s.type_id,GROUP[t.code]||'',t.ru+(v>0&&/Logistic|LastMile|Delivery/.test(t.code)?' - отмена начисления':''),v,q,0);});
   });
@@ -256,10 +256,11 @@ acc.forEach(a=>{
       push(a,f.sku,'t'+s.type_id,GROUP[t.code]||'',t.ru,num(s.accrued),Number(f.quantity||0),0);}));
   else nonItem++;                                                                   // без товара (хранение, клики) — как CSV: не берём
 });
-// 01.12.2026: Ozon отменил «баллы за скидки», sale_commission в by-day = 0.
-// Комиссия за декабрь пока только из отчёта кабинета (ozon_commission_fix.py).
-// postings type_id=69 и commission.commission дают неверные значения (расхождение с кабинетом 5.8x и 12.3%).
-// Не дозапрашиваем — ждём ответа поддержки Ozon или реализации формулы.
+// 01.12.2026: Ozon отменил «баллы за скидки» — commission.sale_commission в by-day за декабрь = 0,
+// а «Вознаграждение за продажу» переехало в posting.products[].commission.commission.
+// Читаем commission.commission, откат на sale_commission — для дней до 01.12.
+// Сверка 23.12.2026 (пробы по 01, 05, 10, 15, 20, 21.12 ИП и 01.12 ООО): по каждому товару и по сумме
+// расхождение с отчётом кабинета 0,000%. /v1/finance/accrual/postings type_id=69 — НЕ комиссия (расхождение в разы).
 console.log(`  начислений ${acc.length}, строк для базы ${chRows.length}; без товара пропущено ${nonItem}, SKU без артикула ${noOffer}, без даты заказа ${chRows.filter(r=>!r.event_date).length}`);
 {const noEv=chRows.filter(r=>!r.event_date).length;note(`Начисления: ${chRows.length} строк, итог ${nf(chRows.reduce((a,r)=>a+r.amount,0))} ₽; без товара (не в марже) ${nonItem}${noOffer?`; ⚠️ SKU без артикула ${noOffer}`:''}${noEv?`; без даты заказа ${noEv}`:''}`);}
 const dbCh=await sbAll(`ozon_charges?charge_date=eq.${D}&select=offer_id,group_name,charge_type,amount,qty,price,event_date&order=row_key`);
