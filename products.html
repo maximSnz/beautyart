@@ -146,13 +146,13 @@
       <summary>🗄 Архив (<span id="arcCount">0</span>)</summary>
       <div class="inner">
         <table><thead><tr>
-          <th>Артикул</th><th>Название</th><th>Поставщик</th><th>НДС</th><th>ЧЗ</th><th>ШК</th><th title="Штрихкод короба для отгрузки">ШК короба</th><th title="Штук в коробе Ozon">В коробе, шт</th><th title="Коробов на паллете">На паллете, кор.</th><th>Цена, ₽</th><th>Действия</th>
+          <th>Артикул</th><th>Название</th><th title="Короткое имя для файлов отгрузки и «Для загрузки в ЛК»">Короткое имя</th><th>Поставщик</th><th>НДС</th><th>ЧЗ</th><th>ШК</th><th title="Штрихкод короба для отгрузки">ШК короба</th><th title="Штук в коробе Ozon">В коробе, шт</th><th title="Коробов на паллете">На паллете, кор.</th><th>Цена, ₽</th><th>Действия</th>
         </tr></thead><tbody id="arcBody"></tbody></table>
       </div>
     </details>
 
     <table><thead><tr>
-      <th>Артикул</th><th>Название</th><th>Поставщик</th><th>НДС</th><th>ЧЗ</th><th>ШК</th><th title="Штрихкод короба для отгрузки">ШК короба</th><th title="Штук в коробе Ozon">В коробе, шт</th><th title="Коробов на паллете">На паллете, кор.</th><th>Цена, ₽</th><th>Действия</th>
+      <th>Артикул</th><th>Название</th><th title="Короткое имя для файлов отгрузки и «Для загрузки в ЛК»">Короткое имя</th><th>Поставщик</th><th>НДС</th><th>ЧЗ</th><th>ШК</th><th title="Штрихкод короба для отгрузки">ШК короба</th><th title="Штук в коробе Ozon">В коробе, шт</th><th title="Коробов на паллете">На паллете, кор.</th><th>Цена, ₽</th><th>Действия</th>
     </tr></thead><tbody id="tb"></tbody></table>
   </div>
 </div>
@@ -187,7 +187,7 @@ async function load(){
   for(let a=1;a<=3;a++){
     try{
       const [rp,rc,rm]=await Promise.all([
-        fetch(SUPABASE_URL+'/rest/v1/products?select=product_id,offer_id,name,supplier,vat,cz,barcode,box_barcode,box_qty,boxes_per_pallet,archived,updated_at&order=name.asc&limit=1000',{headers:HD}),
+        fetch(SUPABASE_URL+'/rest/v1/products?select=product_id,offer_id,name,short_name,supplier,vat,cz,barcode,box_barcode,box_qty,boxes_per_pallet,archived,updated_at&order=name.asc&limit=1000',{headers:HD}),
         fetch(SUPABASE_URL+'/rest/v1/product_prices?select=product_id,cost,created_at,created_by&order=created_at.desc&limit=10000',{headers:HD}),
         fetch(SUPABASE_URL+'/rest/v1/product_meta_history?select=product_id,field,value,created_at,created_by&order=created_at.desc&limit=10000',{headers:HD})
       ]);
@@ -205,6 +205,7 @@ async function load(){
 }
 function cells(r,cur){
   return `<td>${esc(r.offer_id)}</td><td>${esc(r.name)}</td>
+    <td class="editable" title="Изменить короткое имя (для файлов отгрузки и «Для загрузки в ЛК»)" onclick="editText(${r.product_id},'short_name')">${esc(r.short_name||'—')}</td>
     <td class="editable" title="Изменить поставщика" onclick="editSup(${r.product_id})">${esc(r.supplier||'—')}</td>
     <td class="editable" title="Изменить НДС" onclick="editVat(${r.product_id})">${esc(r.vat||'—')}</td>
     <td><input type="checkbox" ${r.cz?'checked':''} onchange="setField(${r.product_id},'cz',this.checked)"></td>
@@ -216,7 +217,7 @@ function cells(r,cur){
 }
 function render(){
   const q=document.getElementById('q').value.toLowerCase();
-  const all=ROWS.filter(r=>(r.name||'').toLowerCase().includes(q)||(r.offer_id||'').toLowerCase().includes(q));
+  const all=ROWS.filter(r=>(r.name||'').toLowerCase().includes(q)||(r.short_name||'').toLowerCase().includes(q)||(r.offer_id||'').toLowerCase().includes(q));
   const act=all.filter(r=>!r.archived);
   const arc=all.filter(r=>!!r.archived);
   document.getElementById('arcCount').textContent=arc.length;
@@ -224,12 +225,12 @@ function render(){
     const cur=(PRICES[r.product_id]||[])[0];
     return `<tr id="row-${r.product_id}">${cells(r,cur)}
       <td class="acts"><button onclick="hist(${r.product_id})">🕘</button><button onclick="setArchived(${r.product_id},false)">↩</button></td></tr>`;
-  }).join('')||`<tr><td colspan="11" style="color:#94a3b8">Архив пуст</td></tr>`;
+  }).join('')||`<tr><td colspan="12" style="color:#94a3b8">Архив пуст</td></tr>`;
   const sorted=[...act].sort((a,b)=>(a.supplier||'—').localeCompare(b.supplier||'—','ru')||(a.name||'').localeCompare(b.name||'','ru'));
   let html='', lastSup=null;
   for(const r of sorted){
     const sup=r.supplier||'—';
-    if(sup!==lastSup){ html+=`<tr class="group"><td colspan="11">${esc(sup)}</td></tr>`; lastSup=sup; }
+    if(sup!==lastSup){ html+=`<tr class="group"><td colspan="12">${esc(sup)}</td></tr>`; lastSup=sup; }
     const cur=(PRICES[r.product_id]||[])[0];
     html+=`<tr id="row-${r.product_id}">${cells(r,cur)}
       <td class="acts"><button onclick="hist(${r.product_id})">🕘</button><button onclick="setArchived(${r.product_id},true)">🗄</button></td></tr>`;
@@ -259,7 +260,7 @@ async function editVat(pid){
   if(val===null)return; const v=val.trim(); if(v===(row.vat||''))return;
   try{ await setField(pid,'vat',v); await saveMeta(pid,'vat',v); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
 }
-const META_LABEL={supplier:'Поставщик',vat:'НДС',barcode:'ШК',box_barcode:'ШК короба',box_qty:'В коробе, шт',boxes_per_pallet:'На паллете, кор.'};
+const META_LABEL={short_name:'Короткое имя',supplier:'Поставщик',vat:'НДС',barcode:'ШК',box_barcode:'ШК короба',box_qty:'В коробе, шт',boxes_per_pallet:'На паллете, кор.'};
 async function editText(pid,field){
   const row=ROWS.find(x=>x.product_id===pid); if(!row)return;
   const val=prompt(`${META_LABEL[field]} для ${row.offer_id} (текущее: ${row[field]||'—'}):`, row[field]||'');
@@ -308,7 +309,7 @@ function hist(pid){
   costs.forEach((p,i)=>{ add(new Date(p.created_at), `<span class="${i===0?'cur':''}">${Number(p.cost).toLocaleString('ru-RU')} ₽</span>${i===0?' (текущая)':''}`); });
   (META[pid]||[]).forEach(m=>{ add(new Date(m.created_at), `${META_LABEL[m.field]||m.field}: <b>${esc(m.value||'')}</b>`); });
   const lines=[...dayMap.values()].sort((a,b)=>b.d-a.d).map(g=>`<div>${g.d.toLocaleDateString('ru-RU')} — ${g.parts.join(' • ')}</div>`).join('');
-  const html=`<tr class="histrow" id="hist-${pid}"><td colspan="11"><div class="hist">История изменений: `+(lines||'нет изменений')+`</div></td></tr>`;
+  const html=`<tr class="histrow" id="hist-${pid}"><td colspan="12"><div class="hist">История изменений: `+(lines||'нет изменений')+`</div></td></tr>`;
   const row=document.getElementById('row-'+pid); if(row) row.insertAdjacentHTML('afterend',html);
 }
 if(BA_AUTH.has(SUPABASE_URL))go();
