@@ -1,0 +1,87 @@
+name: probe-commission-src
+# ВРЕМЕННЫЙ диагностический workflow (удалить). Только чтение.
+# Сравнивает ПО КАЖДОМУ ТОВАРУ два источника комиссии с отчётом кабинета (наши xlsx-строки):
+#   A) posting.products[].commission.commission  (by-day)
+#   B) /v1/finance/accrual/postings, type_id=69   (дозапрос)
+# В публичный лог — только агрегаты (число товаров, медиана/макс расхождения в %); сумм и артикулов нет.
+on:
+  workflow_dispatch:
+    inputs:
+      day:
+        description: 'День ГГГГ-ММ-ДД'
+        required: true
+        default: '2026-12-01'
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Сравнение источников комиссии
+        env:
+          OZON_CLIENT_ID: ${{ secrets.OZON_CLIENT_ID }}
+          OZON_API_KEY: ${{ secrets.OZON_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DAY: ${{ github.event.inputs.day }}
+        run: |
+          cat > probe.mjs <<'JS'
+          const H={'Client-Id':process.env.OZON_CLIENT_ID,'Api-Key':process.env.OZON_API_KEY,'Content-Type':'application/json'};
+          const SB=process.env.SUPABASE_URL, SR={apikey:process.env.SUPABASE_SERVICE_ROLE_KEY,Authorization:'Bearer '+process.env.SUPABASE_SERVICE_ROLE_KEY};
+          const num=v=>Number(v?.amount??v??0);
+          const sleep=ms=>new Promise(s=>setTimeout(s,ms));
+          const D=process.env.DAY;
+          const get=async p=>{const r=await fetch(SB+'/rest/v1/'+p,{headers:SR});return r.json();};
+          const rnd=x=>Math.round(x*1000)/1000;
+
+          // SKU -> артикул
+          const skuOffer=new Map();
+          for(const p of await get('products?select=offer_id,sku:raw->sku&limit=1000')) if(p.sku!=null) skuOffer.set(String(p.sku),p.offer_id);
+
+          // A) by-day
+          let acc=[],last_id='';
+          for(let pg=0;pg<500;pg++){
+            const j=await (await fetch('https://api-seller.ozon.ru/v1/finance/accrual/by-day',{method:'POST',headers:H,body:JSON.stringify(last_id?{date:D,last_id}:{date:D})})).json();
+            if(j.code&&j.message){console.log('by-day error:',j.code,j.message);break;}
+            acc=acc.concat(j.accruals||[]); last_id=j.last_id||''; if(!last_id)break; await sleep(250);
+          }
+          const A=new Map(), units=new Set();
+          for(const a of acc){ if(a.accrued_category!=='POSTING')continue;
+            if(a.unit_number)units.add(String(a.unit_number));
+            for(const pr of (a.posting?.products||[])){ const o=skuOffer.get(String(pr.sku)); if(!o)continue;
+              A.set(o,(A.get(o)||0)+num(pr.commission?.commission)); } }
+
+          // B) postings type_id=69
+          const B=new Map(), pn=[...units]; let err='';
+          for(let i=0;i<pn.length;i+=200){
+            let j=null;
+            for(let k=0;k<4;k++){ try{ j=await (await fetch('https://api-seller.ozon.ru/v1/finance/accrual/postings',{method:'POST',headers:H,body:JSON.stringify({posting_numbers:pn.slice(i,i+200)})})).json(); if(j.code&&j.message){await sleep(3000*(k+1));continue;} break; }catch(e){await sleep(2000*(k+1));} }
+            if(!j){err='нет ответа';break;} if(j.code&&j.message){err=j.code+' '+j.message;break;}
+            (j.posting_accruals||[]).forEach(p=>(p.accruals||[]).forEach(x=>{
+              if(x.type_id!==69||String(x.accrual_date||'').slice(0,10)!==D)return;
+              const o=skuOffer.get(String(x.sku)); if(!o)return;
+              B.set(o,(B.get(o)||0)+num(x.accrued)); }));
+            await sleep(600);
+          }
+
+          // кабинет (наши строки)
+          const C=new Map(); let off=0;
+          while(true){ const j=await get(`ozon_charges?charge_date=eq.${D}&row_key=like.xlsx*&select=offer_id,amount&order=row_key&limit=1000&offset=${off}`);
+            if(!Array.isArray(j)){console.log('база:',JSON.stringify(j).slice(0,120));break;}
+            j.forEach(x=>C.set(x.offer_id,(C.get(x.offer_id)||0)+Number(x.amount||0))); if(j.length<1000)break; off+=1000; }
+
+          const med=a=>{const b=[...a].sort((x,y)=>x-y),m=b.length>>1;return b.length?(b.length%2?b[m]:(b[m-1]+b[m])/2):0;};
+          const stat=(M)=>{ const d=[],miss=0; for(const [o,c] of C){ if(!c)continue; const v=M.get(o); if(v==null||v===0){miss++;continue;} d.push(Math.abs(v-c)/Math.abs(c)*100); }
+            d.sort((x,y)=>x-y); return {n:d.length,exact:d.filter(x=>x<0.5).length,med:rnd(med(d)),max:rnd(d.length?d[d.length-1]:0),miss}; };
+          const sA=stat(A), sB=stat(B);
+          const sumC=[...C.values()].reduce((a,b)=>a+b,0);
+          const sumA=[...A.values()].reduce((a,b)=>a+b,0);
+          const sumB=[...B.values()].reduce((a,b)=>a+b,0);
+          const rel=(x,y)=>y?Math.abs(x-y)/Math.abs(y)*100:null;
+          console.log(`день ${D}: postings ${pn.length}, артикулов в кабинете ${C.size}`);
+          console.log(`  A commission.commission: товаров ${sA.n}, точных(<0.5%) ${sA.exact}, медиана ${sA.med}%, макс ${sA.max}%, нет значения ${sA.miss}`);
+          console.log(`  B postings type_id=69 : товаров ${sB.n}, точных(<0.5%) ${sB.exact}, медиана ${sB.med}%, макс ${sB.max}%, нет значения ${sB.miss}`);
+          if(err) console.log('  B ошибка:',err);
+          console.log(`  ΣA vs кабинет: ${rel(sumA,sumC)==null?'—':rnd(rel(sumA,sumC))+'%'} | ΣB vs кабинет: ${rel(sumB,sumC)==null?'—':rnd(rel(sumB,sumC))+'%'}`);
+          JS
+          node probe.mjs
