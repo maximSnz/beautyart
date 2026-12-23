@@ -1422,10 +1422,10 @@ function stepPopRender(){
   const pop=document.getElementById('stepPop'); if(!pop||STEP_I<0) return;
   const i=STEP_I, st=ST(), cur=st?STAGES.findIndex(s=>s[0]===st):-1;
   const fwd=i===cur+1, back=i<cur, draft=!st||st==='draft';
-  const act=back?'↩ Возврат на шаг временно выключен':(!st||(st==='draft'&&i===1))?'':(st==='at_buyer'&&fwd?'Согласование — в сводной заявке ↗':(st==='distribution'&&i===2&&!distDoneOf())?'Меню: подтвердить распределение':'');
+  const act=back?'↩ Возврат на шаг временно выключен':(!st||(st==='draft'&&i===1))?'':(st==='at_buyer'&&i<=cur+1?'Согласование — в сводной заявке ↗':(st==='distribution'&&i===2&&!distDoneOf())?'Меню: подтвердить распределение':'');
   let rows='';
-  if(draft&&i===0) rows=`<div class="spr"><b>Илья</b>`+(createdOf()?'<span class="done">✓ заявка создана</span>':`<button class="btn2" onclick="openSetForCreate()">Создать заявку</button>`)+`</div>`;
-  else if(i===1) rows=`<div class="spr"><b>Илья</b>`+(createdOf()?(sentOf()?'<span class="done">✓ отправлено</span>':`<button class="btn2" onclick="sendPart()">Отправить закупщику</button>`):`<span class="mute">заявка не создана</span>`)+`</div>`;
+  // 23.12.2026 (как на Ozon): отправка закупщику — в стадии «Заявка менеджера» (создать → отправить → ✓); у «Закупщика» действий нет
+  if(draft&&i===0) rows=`<div class="spr"><b>Илья</b>`+(createdOf()?(sentOf()?'<span class="done">✓ отправлено</span>':`<button class="btn2" onclick="sendPart()">Отправить закупщику</button>`):`<button class="btn2" onclick="openSetForCreate()">Создать заявку</button>`)+`</div>`;
   else if(i===2) rows=`<div class="spr"><b>Илья</b>`+(distDoneOf()?'<span class="done">✓ распределено</span>':'<button class="btn2" onclick="distConfirm()">Распределено</button>')+`</div>`;
   pop.innerHTML=`<div class="spt">${esc(STAGES[i][1])}</div>`+rows+(act?`<div class="spa"><button class="btn2" onclick="stepGo(${i})">${esc(act)}</button></div>`:'');
   pop.classList.add('on'); }
