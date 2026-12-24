@@ -762,7 +762,7 @@ function render(){
   const moved=STEP_SEEN.week===WEEK&&STEP_SEEN.st!==st, was=STEP_SEEN.st?STAGES.findIndex(x=>x[0]===STEP_SEEN.st):-1; STEP_SEEN={week:WEEK,st};
   document.getElementById('steps').innerHTML=STAGES.map((s,i)=>{
     const fwd=!fin&&i===stIdx+1, back=!fin&&i<stIdx, draft=!st||st==='draft';
-    const act=back?'↩ Возврат на шаг временно выключен':(!st?'':(st==='draft'&&i===1)?'':(st==='at_buyer'&&fwd?'Согласование — в сводной заявке ↗':(st==='distribution'&&i===2&&!distDoneOf())?'Меню: подтвердить распределение':''));
+    const act=back?'↩ Вернуть на предыдущий шаг':(!st?'':(st==='draft'&&i===1)?'':(st==='at_buyer'&&fwd?'Согласование — в сводной заявке ↗':(st==='distribution'&&i===2&&!distDoneOf())?'Меню: подтвердить распределение':''));
     const menu=!back&&(i===2||(!st&&i===0)||(st==='draft'&&i===0&&!createdOf())||(i===1&&createdOf()));
     const cls=['step',i===stIdx?'on':i<stIdx?'done':'',(!back&&(act||menu))?'go':'',back?'back':'',moved&&(i===stIdx||(i<stIdx&&i>=was))?'pop':''].filter(Boolean).join(' ');
     return `<div class="${cls}" data-i="${i}" onclick="stepMenu(${i},this)" title="${esc(act||'Меню стадии')}">${i<stIdx?'✓ ':''}${s[1]}</div>`;
@@ -1360,7 +1360,14 @@ async function prevStage(to){
   const i=STAGES.findIndex(s=>s[0]===ST()); if(i<=0) return;
   const j=to==null?i-1:to; if(j<0||j>=i) return;
   if(!confirm(`Вернуть неделю на шаг «${STAGES[j][1]}»?`)) return;
-  try{ await patchWeek({status:STAGES[j][0]}); await loadBase(); await loadWeek(); }catch(e){fail(e);}
+  // 24.12.2026: возврат снимает флаг «распределено» (m1|dist) — иначе неделя на «Распределении» остаётся
+  // зафиксированной (distDoneOf) и раскладку нельзя поправить; это и был баг ручного возврата
+  try{
+    const w=WEEKS[WEEK], nb={...(w?.demand_boost||{})}; delete nb['m1|dist'];
+    await patchWeek({status:STAGES[j][0],demand_boost:nb});
+    if(WEEKS[WEEK]) WEEKS[WEEK].demand_boost=nb;
+    await loadBase(); await loadWeek();
+  }catch(e){fail(e);}
 }
 // ===== автораспределение по СЦ (18.11.2026, как заявка Ozon; решение владельца) =====
 // Шаг 1 — обеспеченное размера (ФФ + согласовано) по СЦ в долях спроса округов за 28 дн (как по умолчанию при «Согласовано»).
@@ -1422,7 +1429,7 @@ function stepPopRender(){
   const pop=document.getElementById('stepPop'); if(!pop||STEP_I<0) return;
   const i=STEP_I, st=ST(), cur=st?STAGES.findIndex(s=>s[0]===st):-1;
   const fwd=i===cur+1, back=i<cur, draft=!st||st==='draft';
-  const act=back?'↩ Возврат на шаг временно выключен':(!st||(st==='draft'&&i===1))?'':(st==='at_buyer'&&i<=cur+1?'Согласование — в сводной заявке ↗':(st==='distribution'&&i===2&&!distDoneOf())?'Меню: подтвердить распределение':'');
+  const act=back?'↩ Вернуть на предыдущий шаг':(!st||(st==='draft'&&i===1))?'':(st==='at_buyer'&&i<=cur+1?'Согласование — в сводной заявке ↗':(st==='distribution'&&i===2&&!distDoneOf())?'Меню: подтвердить распределение':'');
   let rows='';
   // 23.12.2026 (как на Ozon): отправка закупщику — в стадии «Заявка менеджера» (создать → отправить → ✓); у «Закупщика» действий нет
   if(draft&&i===0) rows=`<div class="spr"><b>Илья</b>`+(createdOf()?(sentOf()?'<span class="done">✓ отправлено</span>':`<button class="btn2" onclick="sendPart()">Отправить закупщику</button>`):`<button class="btn2" onclick="openSetForCreate()">Создать заявку</button>`)+`</div>`;
