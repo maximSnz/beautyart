@@ -157,13 +157,13 @@
       <summary>🗄 Архив и ушедшие из WB (<span id="arcCount">0</span>)</summary>
       <div class="inner">
         <table class="pt"><thead><tr>
-          <th>Артикул</th><th>Название</th><th>Артикул WB</th><th>Поставщик</th><th>НДС</th><th>ЧЗ</th><th title="Штрихкод упаковки товара">ШК упаковки</th><th title="Штук в коробе WB">В коробе, шт</th><th title="Коробов на паллете">На паллете, кор.</th><th>Себестоимость, ₽</th><th>Действия</th>
+          <th>Артикул</th><th>Название</th><th title="Короткое имя для файлов отгрузки и выгрузок">Короткое имя</th><th>Артикул WB</th><th>Поставщик</th><th>НДС</th><th>ЧЗ</th><th title="Штрихкод упаковки товара">ШК упаковки</th><th title="Штук в коробе WB">В коробе, шт</th><th title="Коробов на паллете">На паллете, кор.</th><th>Себестоимость, ₽</th><th>Действия</th>
         </tr></thead><tbody id="arcBody"></tbody></table>
       </div>
     </details>
 
     <table id="t1" class="pt"><thead><tr>
-      <th>Артикул</th><th>Название</th><th>Артикул WB</th><th>Поставщик</th><th>НДС</th><th>ЧЗ</th><th title="Штрихкод упаковки товара">ШК упаковки</th><th title="Штук в коробе WB">В коробе, шт</th><th title="Коробов на паллете">На паллете, кор.</th><th>Себестоимость, ₽</th><th>Действия</th>
+      <th>Артикул</th><th>Название</th><th title="Короткое имя для файлов отгрузки и выгрузок">Короткое имя</th><th>Артикул WB</th><th>Поставщик</th><th>НДС</th><th>ЧЗ</th><th title="Штрихкод упаковки товара">ШК упаковки</th><th title="Штук в коробе WB">В коробе, шт</th><th title="Коробов на паллете">На паллете, кор.</th><th>Себестоимость, ₽</th><th>Действия</th>
     </tr></thead><tbody id="tb"></tbody></table>
   </div>
 </div>
@@ -174,7 +174,7 @@
 const SUPABASE_URL='https://jvoofakrkhzoblhhuyvr.supabase.co';
 const ANON='sb_publishable_IA4ReUU9xTL7hb_sbsHaFA_LPATJazE';
 const HD={apikey:ANON,Authorization:'Bearer '+ANON};
-const COLS=11;
+const COLS=12;
 let ROWS=[],PRICES={},META={},OZ={};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -204,7 +204,7 @@ async function load(){
         getAll('/rest/v1/wb_products?select=*&order=chrt_id'),
         getAll('/rest/v1/wb_product_prices?select=chrt_id,cost,created_at,created_by&order=created_at.desc,id.desc'),
         getAll('/rest/v1/wb_product_meta_history?select=chrt_id,field,value,created_at,created_by&order=created_at.desc,id.desc'),
-        getAll('/rest/v1/products?select=product_id,offer_id,barcode,supplier,vat,cz,boxes_per_pallet&order=product_id'),
+        getAll('/rest/v1/products?select=product_id,offer_id,barcode,supplier,vat,cz,boxes_per_pallet,short_name&order=product_id'),
         getAll('/rest/v1/product_prices?select=product_id,cost,created_at&order=created_at.desc,product_id')
       ]);
       ROWS=wp;
@@ -233,9 +233,10 @@ function diffs(r){
   if(!!o.cz!==!!r.cz) out.push('cz');
   if(o.boxes_per_pallet!=null&&o.boxes_per_pallet!==r.boxes_per_pallet) out.push('boxes_per_pallet');
   if(o.cost!=null&&o.cost!==curCost(r)) out.push('cost');
+  if(norm(o.short_name)&&norm(o.short_name)!==norm(r.short_name)) out.push('short_name');
   return out;
 }
-const LBL={supplier:'Поставщик',vat:'НДС',cz:'ЧЗ',barcode:'ШК упаковки',box_qty:'В коробе, шт',boxes_per_pallet:'На паллете, кор.',cost:'Себестоимость'};
+const LBL={supplier:'Поставщик',vat:'НДС',cz:'ЧЗ',barcode:'ШК упаковки',box_qty:'В коробе, шт',boxes_per_pallet:'На паллете, кор.',cost:'Себестоимость',short_name:'Короткое имя'};
 function td(r,field,inner,click,extraCls=''){
   const o=ozOf(r), d=diffs(r).includes(field);
   const ov=field==='cost'?(o?.cost==null?'—':o.cost.toLocaleString('ru-RU')+' ₽'):field==='cz'?(o?.cz?'да':'нет'):field==='vat'?vatText(o?.vat):(o?.[field]??'—');
@@ -244,7 +245,8 @@ function td(r,field,inner,click,extraCls=''){
 }
 function cells(r){
   const c=curCost(r);
-  return `<td>${esc(art(r))}</td><td>${esc(r.title)}<div class="muted" style="font-size:.85em">${esc(r.subject||'')}</div></td><td>${r.nm_id}</td>
+  return `<td>${esc(art(r))}</td><td>${esc(r.title)}<div class="muted" style="font-size:.85em">${esc(r.subject||'')}</div></td>
+    ${td(r,'short_name',esc(r.short_name||'—'),`editText(${r.chrt_id},'short_name')`,String(r.short_name||'').trim()?'':'empty')}<td>${r.nm_id}</td>
     ${td(r,'supplier',esc(r.supplier||'—'),`editText(${r.chrt_id},'supplier')`,r.supplier?'':'empty')}
     ${td(r,'vat',esc(vatText(r.vat)),`editVat(${r.chrt_id})`,String(r.vat??'').trim()?'':'empty')}
     ${td(r,'cz',`<input type="checkbox" ${r.cz?'checked':''} onchange="setCz(${r.chrt_id},this.checked)">`,'')}
@@ -257,7 +259,7 @@ let SUP_S=[],OPEN_S=new Set();   // группы поставщиков: по у
 function toggleS(i){const s=SUP_S[i];OPEN_S.has(s)?OPEN_S.delete(s):OPEN_S.add(s);render();}
 function render(){
   const q=document.getElementById('q').value.toLowerCase().trim();
-  const all=ROWS.filter(r=>!q||[r.title,r.vendor_code,String(r.nm_id),...(r.barcodes||[])].some(x=>String(x||'').toLowerCase().includes(q)));
+  const all=ROWS.filter(r=>!q||[r.title,r.short_name,r.vendor_code,String(r.nm_id),...(r.barcodes||[])].some(x=>String(x||'').toLowerCase().includes(q)));
   const act=all.filter(r=>!r.archived&&!r.wb_archived&&!r.wb_trash), arc=all.filter(r=>r.archived||r.wb_archived||r.wb_trash);
   document.getElementById('arcCount').textContent=arc.length;
   document.getElementById('arcBody').innerHTML=arc.map(r=>`<tr class="prow" id="row-${r.chrt_id}">${cells(r)}
