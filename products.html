@@ -135,6 +135,12 @@
  .bc-item:hover{background:rgba(120,166,199,.12)}
  .bc-item b{color:#1C0D2E;font-family:'Forum'}
  .bc-item.bc-cur{background:rgba(34,197,94,.12)}
+ .bc-item.bc-hit{background:rgba(227,61,120,.14);box-shadow:inset 0 0 0 2px rgba(227,61,120,.45)}
+ .bc-item.bc-hit b{color:#E33D78}
+ .bc-hint{font-size:.85em;margin:-4px 0 10px;min-height:1.2em;color:#94a3b8}
+ .bc-hint.warn{color:#E33D78}
+ .bc-hint.note{color:#544273}
+ .bc-hint.ok{color:#22c55e}
  .bc-item .bc-tag{font-size:.78em;color:#7D3673;border:1px solid rgba(125,54,115,.35);border-radius:5px;padding:0 5px}
  .bc-item .bc-who{color:#94a3b8;font-size:.85em;margin-left:auto;text-align:right;white-space:nowrap}
  .bc-empty{padding:10px;color:#94a3b8;font-size:.9em}
@@ -187,7 +193,8 @@
 <div class="modal hide" id="bcModal">
   <div class="modal-box">
     <div class="modal-title" id="bcTitle"></div>
-    <input id="bcInput" class="modal-input" placeholder="ШК вручную или выберите из списка ниже" autocomplete="off" oninput="bcSearch()" onkeypress="if(event.key==='Enter')bcSave()">
+    <input id="bcInput" class="modal-input" placeholder="Новый ШК — или выберите из списка ниже" autocomplete="off" oninput="bcSearch()" onkeypress="if(event.key==='Enter')bcSave()">
+    <div class="bc-hint" id="bcHint"></div>
     <div class="bc-list" id="bcList"></div>
     <div class="modal-acts">
       <button onclick="bcClear()">Очистить</button>
@@ -320,40 +327,67 @@ async function editText(pid,field){
   try{ await setField(pid,field,v||null); await saveMeta(pid,field,v); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
 }
 // === выбор ранее использованного ШК (24.12.2026): окно с полем ввода и списком значений ===
-// список: текущие значения поля по всем товарам (включая архив) + значения из истории изменений
-let BC={pid:null,field:null,cur:'',items:[]};
-function bcItems(field){
+// список — только по этому артикулу: его текущее значение + его же значения из истории изменений
+// при вводе значение сверяется (совпадение подсвечивается) — чтобы не записать один ШК дважды
+let BC={pid:null,field:null,cur:'',q:'',touched:false,items:[],others:new Map()};
+function bcItems(pid,field){
+  const row=ROWS.find(x=>x.product_id===pid)||{};
   const map=new Map();
-  const add=(v,who,hist)=>{v=String(v??'').trim(); if(!v)return;
-    if(!map.has(v))map.set(v,{v,who:new Set(),hist:false});
-    const it=map.get(v); if(who)it.who.add(who); if(hist)it.hist=true;};
-  ROWS.forEach(r=>add(r[field],r.offer_id,false));
-  const byId=new Map(ROWS.map(r=>[r.product_id,r]));
-  Object.keys(META).forEach(pid=>(META[pid]||[]).forEach(m=>{ if(m.field===field) add(m.value,(byId.get(Number(pid))||{}).offer_id,true); }));
+  const add=(v,hist,ts)=>{v=String(v??'').trim(); if(!v)return;
+    if(!map.has(v))map.set(v,{v,hist:false,ts:''});
+    const it=map.get(v); if(hist)it.hist=true; if(ts&&ts>it.ts)it.ts=ts;};
+  add(row[field],false,'');
+  (META[pid]||[]).forEach(m=>{ if(m.field===field) add(m.value,true,m.created_at||''); });
   const cur=BC.cur;
-  return [...map.values()].sort((a,b)=>((b.v===cur)-(a.v===cur))||(b.who.size-a.who.size)||a.v.localeCompare(b.v,'ru',{numeric:true}));
+  return [...map.values()].sort((a,b)=>((b.v===cur)-(a.v===cur))||(b.ts||'').localeCompare(a.ts||'')||a.v.localeCompare(b.v,'ru',{numeric:true}));
+}
+// тот же ШК у других товаров (текущие значения базы) — подсказка, что значение уже занято
+function bcOthers(pid,field){
+  const map=new Map();
+  ROWS.forEach(r=>{ if(r.product_id===pid)return;
+    const v=String(r[field]??'').trim(); if(!v)return;
+    if(!map.has(v))map.set(v,new Set());
+    map.get(v).add(r.offer_id); });
+  return map;
 }
 function bcRender(){
-  const q=BC.q||'';
+  const v=document.getElementById('bcInput').value.trim(), q=BC.q||'';
   const items=BC.items.filter(it=>!q||it.v.toLowerCase().includes(q));
   document.getElementById('bcList').innerHTML=items.length?items.map(it=>{
-    const tags=(it.v===BC.cur?'<span class="bc-tag">текущее</span> ':'')+(it.hist?'<span class="bc-tag">был ранее</span>':'');
-    return `<div class="bc-item${it.v===BC.cur?' bc-cur':''}" data-v="${esc(it.v)}"><b>${esc(it.v)}</b>${tags?` ${tags}`:''}<span class="bc-who">${it.who.size?'используется: '+esc([...it.who].join(', ')):'нет в товарах'}</span></div>`;
-  }).join(''):'<div class="bc-empty">Совпадений нет — значение можно ввести вручную</div>';
+    const tags=(it.v===BC.cur?'<span class="bc-tag">текущее</span> ':'')+(it.v!==BC.cur&&it.hist?'<span class="bc-tag">был ранее</span>':'');
+    const when=it.v===BC.cur?'стоит сейчас':(it.ts?new Date(it.ts).toLocaleDateString('ru-RU'):'');
+    const hit=it.v===v&&it.v!==BC.cur;   // точное совпадение с введённым значением
+    return `<div class="bc-item${it.v===BC.cur?' bc-cur':''}${hit?' bc-hit':''}" data-v="${esc(it.v)}"><b>${esc(it.v)}</b>${tags?` ${tags}`:''}<span class="bc-who">${when}</span></div>`;
+  }).join(''):'<div class="bc-empty">У этого артикула других ШК не было — введите новый в поле выше</div>';
+  let hint='Выберите из списка или введите новый ШК', cls='';
+  if(v&&BC.touched){
+    const was=BC.items.find(it=>it.v===v&&it.v!==BC.cur);
+    const others=BC.others.get(v);
+    if(v===BC.cur){ hint='Совпадает с текущим значением — сохранять нечего'; cls='warn'; }
+    else if(was){ hint='Уже был у этого артикула'+(was.ts?' '+new Date(was.ts).toLocaleDateString('ru-RU'):'')+' — в историю попадёт повторно'; cls='warn'; }
+    else if(others){
+      const list=[...others].join(', ');
+      hint=(BC.field==='barcode'?'Внимание: такой же ШК упаковки уже стоит у: ':'Такой же ШК короба уже стоит у: ')+list;
+      cls=BC.field==='barcode'?'warn':'note';
+    }
+    else { hint='Новый ШК — сохранится в историю'; cls='ok'; }
+  }
+  const h=document.getElementById('bcHint'); h.textContent=hint; h.className='bc-hint'+(cls?' '+cls:'');
 }
 function pickBarcode(pid,field){
   const row=ROWS.find(x=>x.product_id===pid); if(!row)return;
-  BC={pid,field,cur:String(row[field]??'').trim(),q:'',items:[]};   // cur нужен bcItems для сортировки — заполняем до построения списка
-  BC.items=bcItems(field);
+  BC={pid,field,cur:String(row[field]??'').trim(),q:'',touched:false,items:[],others:new Map()};   // cur нужен bcItems для сортировки — заполняем до построения списка
+  BC.items=bcItems(pid,field);
+  BC.others=bcOthers(pid,field);
   document.getElementById('bcTitle').textContent=`${META_LABEL[field]} — ${row.offer_id} (${row.name||''})`;
   document.getElementById('bcInput').value=BC.cur;
   document.getElementById('bcModal').classList.remove('hide');
   bcRender();
   const inp=document.getElementById('bcInput'); inp.focus(); inp.select();
 }
-function bcSearch(){BC.q=document.getElementById('bcInput').value.trim().toLowerCase(); bcRender();}
+function bcSearch(){BC.q=document.getElementById('bcInput').value.trim().toLowerCase(); BC.touched=true; bcRender();}
 function bcClose(){document.getElementById('bcModal').classList.add('hide');}
-function bcClear(){const inp=document.getElementById('bcInput'); inp.value=''; BC.q=''; bcRender(); inp.focus();}
+function bcClear(){const inp=document.getElementById('bcInput'); inp.value=''; BC.q=''; BC.touched=true; bcRender(); inp.focus();}
 async function bcSave(){
   const v=document.getElementById('bcInput').value.trim();
   const row=ROWS.find(x=>x.product_id===BC.pid); if(!row)return;
@@ -362,7 +396,7 @@ async function bcSave(){
   try{ await setField(BC.pid,BC.field,v||null); await saveMeta(BC.pid,BC.field,v); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
 }
 document.getElementById('bcList').onclick=e=>{const it=e.target.closest('.bc-item'); if(!it)return;
-  document.getElementById('bcInput').value=it.dataset.v; bcRender(); document.getElementById('bcInput').focus();};
+  document.getElementById('bcInput').value=it.dataset.v; BC.q=it.dataset.v.trim().toLowerCase(); BC.touched=true; bcRender(); document.getElementById('bcInput').focus();};
 document.getElementById('bcModal').onclick=e=>{if(e.target.id==='bcModal')bcClose();};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')bcClose();});
 async function editInt(pid,field){
