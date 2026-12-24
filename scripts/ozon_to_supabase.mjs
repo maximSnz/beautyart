@@ -144,10 +144,13 @@ async function stocksOf(part){
     return [...await stocksOf(part.slice(0,h)), ...await stocksOf(part.slice(h))];
   }
 }
+// 24.12.2026: Ozon объединил кластеры «Уфа» и «Оренбург» в «Уфа и Оренбург», но аналитика (/v1/analytics/stocks)
+// ещё отдаёт старые имена — сводим их к новому, иначе спрос и остаток этих складов не попадут в cluster_demand
+const CL_ALIAS={'Уфа':'Уфа и Оренбург','Оренбург':'Уфа и Оренбург'};
 const addStock=x=>{
-    const pid=skuPid.get(x.sku); if(pid==null||!x.cluster_name) return;
-    const k=pid+'|'+x.cluster_name;
-    const d=dem.get(k)||{product_id:pid,cluster:x.cluster_name,ads_cluster:0,available:0,transit:0,requested:0,days_without_sales:null};
+    const pid=skuPid.get(x.sku), cn=CL_ALIAS[x.cluster_name]||x.cluster_name; if(pid==null||!cn) return;
+    const k=pid+'|'+cn;
+    const d=dem.get(k)||{product_id:pid,cluster:cn,ads_cluster:0,available:0,transit:0,requested:0,days_without_sales:null};
     d.ads_cluster=Math.max(d.ads_cluster,x.ads_cluster||0);
     d.available+=x.available_stock_count||0; d.transit+=x.transit_stock_count||0; d.requested+=x.requested_stock_count||0;
     if(x.days_without_sales_cluster!=null) d.days_without_sales=x.days_without_sales_cluster;
