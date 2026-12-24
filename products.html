@@ -123,6 +123,24 @@
  .login-btn{width:100%;padding:14px;background:linear-gradient(135deg,#78A6C7,#E33D78);color:#fff;border:none;border-radius:10px;font-size:1.05em;font-family:'Forum',serif;cursor:pointer;transition:all .3s}
  .login-btn:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(227,61,120,.4)}
  .error-message{display:none;color:#E33D78;font-size:.9em;margin-top:15px;font-family:'Forum',serif}
+ /* окно выбора ранее использованного ШК (24.12.2026) */
+ .modal{position:fixed;inset:0;background:rgba(28,13,46,.45);display:flex;align-items:flex-start;justify-content:center;z-index:500;padding:60px 16px}
+ .modal.hide{display:none}
+ .modal-box{background:#fff;border-radius:14px;padding:20px;width:100%;max-width:480px;box-shadow:0 20px 50px rgba(28,13,46,.4);box-sizing:border-box}
+ .modal-title{font-family:'Forum';color:#1C0D2E;font-size:1.15em;margin-bottom:12px}
+ .modal-input{width:100%;box-sizing:border-box;margin-bottom:10px}
+ .bc-list{max-height:280px;overflow:auto;border:1px solid rgba(84,66,115,.15);border-radius:10px}
+ .bc-item{padding:8px 10px;border-bottom:1px dashed #e2e8f0;cursor:pointer;display:flex;gap:8px;align-items:baseline;font-size:.9em}
+ .bc-item:last-child{border-bottom:none}
+ .bc-item:hover{background:rgba(120,166,199,.12)}
+ .bc-item b{color:#1C0D2E;font-family:'Forum'}
+ .bc-item.bc-cur{background:rgba(34,197,94,.12)}
+ .bc-item .bc-tag{font-size:.78em;color:#7D3673;border:1px solid rgba(125,54,115,.35);border-radius:5px;padding:0 5px}
+ .bc-item .bc-who{color:#94a3b8;font-size:.85em;margin-left:auto;text-align:right;white-space:nowrap}
+ .bc-empty{padding:10px;color:#94a3b8;font-size:.9em}
+ .modal-acts{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+ .modal-acts button{background:rgba(84,66,115,.12);color:#544273}
+ .modal-acts button.primary{background:linear-gradient(90deg,#78A6C7,#E33D78);color:#fff}
 </style>
 </head>
 <body>
@@ -163,6 +181,19 @@
     <table id="t1" class="pt"><thead><tr>
       <th>Артикул</th><th>Название</th><th title="Короткое имя для файлов отгрузки и «Для загрузки в ЛК»">Короткое имя</th><th>Поставщик</th><th>НДС</th><th>ЧЗ</th><th title="Штрихкод упаковки товара">ШК упаковки</th><th title="Штрихкод короба для отгрузки">ШК короба</th><th title="Штук в коробе Ozon">В коробе, шт</th><th title="Коробов на паллете">На паллете, кор.</th><th>Цена, ₽</th><th>Действия</th>
     </tr></thead><tbody id="tb"></tbody></table>
+  </div>
+</div>
+<!-- окно выбора ШК: ручной ввод + список ранее использованных (24.12.2026) -->
+<div class="modal hide" id="bcModal">
+  <div class="modal-box">
+    <div class="modal-title" id="bcTitle"></div>
+    <input id="bcInput" class="modal-input" placeholder="ШК вручную или выберите из списка ниже" autocomplete="off" oninput="bcSearch()" onkeypress="if(event.key==='Enter')bcSave()">
+    <div class="bc-list" id="bcList"></div>
+    <div class="modal-acts">
+      <button onclick="bcClear()">Очистить</button>
+      <button onclick="bcClose()">Отмена</button>
+      <button class="primary" onclick="bcSave()">Сохранить</button>
+    </div>
   </div>
 </div>
 <script src="../beautyart-home/auth.js?v=20261021"></script>
@@ -220,8 +251,8 @@ function cells(r,cur){
     <td class="${ec('editable',!r.supplier)}" title="Изменить поставщика" onclick="editSup(${r.product_id})">${esc(r.supplier||'—')}</td>
     <td class="${ec('editable',!String(r.vat??'').trim())}" title="Изменить НДС" onclick="editVat(${r.product_id})">${esc(vatText(r.vat))}</td>
     <td><input type="checkbox" ${r.cz?'checked':''} onchange="setField(${r.product_id},'cz',this.checked)"></td>
-    <td class="${ec('editable',!r.barcode)}" title="Изменить ШК упаковки" onclick="editText(${r.product_id},'barcode')">${esc(r.barcode||'—')}</td>
-    <td class="${ec('editable',!r.box_barcode)}" title="Изменить ШК короба (для файла отгрузки)" onclick="editText(${r.product_id},'box_barcode')">${esc(r.box_barcode||'—')}</td>
+    <td class="${ec('editable',!r.barcode)}" title="Изменить ШК упаковки — можно выбрать ранее использованный" onclick="pickBarcode(${r.product_id},'barcode')">${esc(r.barcode||'—')}</td>
+    <td class="${ec('editable',!r.box_barcode)}" title="Изменить ШК короба (для файла отгрузки) — можно выбрать ранее использованный" onclick="pickBarcode(${r.product_id},'box_barcode')">${esc(r.box_barcode||'—')}</td>
     <td class="${ec('editable',!r.box_qty)}" title="Изменить: штук в коробе Ozon" onclick="editInt(${r.product_id},'box_qty')">${r.box_qty??'—'}</td>
     <td class="${ec('editable',!r.boxes_per_pallet)}" title="Изменить: коробов на паллете" onclick="editInt(${r.product_id},'boxes_per_pallet')">${r.boxes_per_pallet??'—'}</td>
     <td class="${ec('cost editable',cur==null)}" title="Изменить цену" onclick="editCost(${r.product_id})">${cur?Number(cur.cost).toLocaleString('ru-RU'):'—'}</td>`;
@@ -288,6 +319,52 @@ async function editText(pid,field){
   if(val===null)return; const v=val.trim(); if(v===(row[field]||''))return;
   try{ await setField(pid,field,v||null); await saveMeta(pid,field,v); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
 }
+// === выбор ранее использованного ШК (24.12.2026): окно с полем ввода и списком значений ===
+// список: текущие значения поля по всем товарам (включая архив) + значения из истории изменений
+let BC={pid:null,field:null,cur:'',items:[]};
+function bcItems(field){
+  const map=new Map();
+  const add=(v,who,hist)=>{v=String(v??'').trim(); if(!v)return;
+    if(!map.has(v))map.set(v,{v,who:new Set(),hist:false});
+    const it=map.get(v); if(who)it.who.add(who); if(hist)it.hist=true;};
+  ROWS.forEach(r=>add(r[field],r.offer_id,false));
+  const byId=new Map(ROWS.map(r=>[r.product_id,r]));
+  Object.keys(META).forEach(pid=>(META[pid]||[]).forEach(m=>{ if(m.field===field) add(m.value,(byId.get(Number(pid))||{}).offer_id,true); }));
+  const cur=BC.cur;
+  return [...map.values()].sort((a,b)=>((b.v===cur)-(a.v===cur))||(b.who.size-a.who.size)||a.v.localeCompare(b.v,'ru',{numeric:true}));
+}
+function bcRender(){
+  const q=BC.q||'';
+  const items=BC.items.filter(it=>!q||it.v.toLowerCase().includes(q));
+  document.getElementById('bcList').innerHTML=items.length?items.map(it=>{
+    const tags=(it.v===BC.cur?'<span class="bc-tag">текущее</span> ':'')+(it.hist?'<span class="bc-tag">был ранее</span>':'');
+    return `<div class="bc-item${it.v===BC.cur?' bc-cur':''}" data-v="${esc(it.v)}"><b>${esc(it.v)}</b>${tags?` ${tags}`:''}<span class="bc-who">${it.who.size?'используется: '+esc([...it.who].join(', ')):'нет в товарах'}</span></div>`;
+  }).join(''):'<div class="bc-empty">Совпадений нет — значение можно ввести вручную</div>';
+}
+function pickBarcode(pid,field){
+  const row=ROWS.find(x=>x.product_id===pid); if(!row)return;
+  BC={pid,field,cur:String(row[field]??'').trim(),q:'',items:[]};   // cur нужен bcItems для сортировки — заполняем до построения списка
+  BC.items=bcItems(field);
+  document.getElementById('bcTitle').textContent=`${META_LABEL[field]} — ${row.offer_id} (${row.name||''})`;
+  document.getElementById('bcInput').value=BC.cur;
+  document.getElementById('bcModal').classList.remove('hide');
+  bcRender();
+  const inp=document.getElementById('bcInput'); inp.focus(); inp.select();
+}
+function bcSearch(){BC.q=document.getElementById('bcInput').value.trim().toLowerCase(); bcRender();}
+function bcClose(){document.getElementById('bcModal').classList.add('hide');}
+function bcClear(){const inp=document.getElementById('bcInput'); inp.value=''; BC.q=''; bcRender(); inp.focus();}
+async function bcSave(){
+  const v=document.getElementById('bcInput').value.trim();
+  const row=ROWS.find(x=>x.product_id===BC.pid); if(!row)return;
+  bcClose();
+  if(v===(row[BC.field]||''))return;
+  try{ await setField(BC.pid,BC.field,v||null); await saveMeta(BC.pid,BC.field,v); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
+}
+document.getElementById('bcList').onclick=e=>{const it=e.target.closest('.bc-item'); if(!it)return;
+  document.getElementById('bcInput').value=it.dataset.v; bcRender(); document.getElementById('bcInput').focus();};
+document.getElementById('bcModal').onclick=e=>{if(e.target.id==='bcModal')bcClose();};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')bcClose();});
 async function editInt(pid,field){
   const row=ROWS.find(x=>x.product_id===pid); if(!row)return;
   const val=prompt(`${META_LABEL[field]} для ${row.offer_id} (текущее: ${row[field]??'—'}):`, row[field]??'');
