@@ -300,17 +300,22 @@ async function setField(pid,field,val){
   if(!r.ok) throw new Error('HTTP '+r.status);
   const row=ROWS.find(x=>x.product_id===pid); if(row) row[field]=val;
 }
-async function saveMeta(pid,field,value){
+async function saveMeta(pid,field,value,prev){
   const d0=new Date(); d0.setHours(0,0,0,0); const d1=new Date(d0); d1.setDate(d1.getDate()+1);
-  // удаляем только сегодняшнюю запись «закупщика»: строки фиксации текущих значений (created_by='фиксация текущего', SQL 24.12.2026) не трогаем
+  // удаляем только свою сегодняшнюю запись «закупщика»: строки фиксации текущих значений и «прежнее значение» не трогаем
   await fetch(SUPABASE_URL+`/rest/v1/product_meta_history?product_id=eq.${pid}&field=eq.${field}&created_by=eq.закупщик&created_at=gte.${d0.toISOString()}&created_at=lt.${d1.toISOString()}`,{method:'DELETE',headers:HD});
-  await fetch(SUPABASE_URL+'/rest/v1/product_meta_history',{method:'POST',headers:{...HD,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify([{product_id:pid,field,value,created_by:'закупщик',created_at:new Date().toISOString()}])});
+  const now=new Date().toISOString(); const rows=[];
+  // прежнее значение тоже пишем в историю — иначе при смене оно теряется
+  if(prev!=null&&String(prev)!==''&&String(prev)!==String(value??'')) rows.push({product_id:pid,field,value:String(prev),created_by:'прежнее значение',created_at:now});
+  rows.push({product_id:pid,field,value,created_by:'закупщик',created_at:now});
+  await fetch(SUPABASE_URL+'/rest/v1/product_meta_history',{method:'POST',headers:{...HD,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify(rows)});
 }
 async function editSup(pid){
   const row=ROWS.find(x=>x.product_id===pid); if(!row)return;
   const val=prompt(`Поставщик для ${row.offer_id} (текущий: ${row.supplier||'—'}):`, row.supplier||'');
   if(val===null)return; const v=val.trim(); if(v===(row.supplier||''))return;
-  try{ await setField(pid,'supplier',v); await saveMeta(pid,'supplier',v); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
+  const prev=row.supplier||'';   // прежнее значение — до setField (он правит строку в памяти)
+  try{ await setField(pid,'supplier',v); await saveMeta(pid,'supplier',v,prev); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
 }
 async function editVat(pid){
   const row=ROWS.find(x=>x.product_id===pid); if(!row)return;
@@ -318,14 +323,15 @@ async function editVat(pid){
   const val=prompt(`НДС для ${row.offer_id} (текущий: ${cur||'—'}) — знак % добавится сам:`, cur);
   if(val===null)return; const t=val.trim().replace(/\s+/g,''), v=t?(t.endsWith('%')?t:t+'%'):'';
   if(v===cur)return;
-  try{ await setField(pid,'vat',v||null); await saveMeta(pid,'vat',v); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
+  try{ await setField(pid,'vat',v||null); await saveMeta(pid,'vat',v,cur); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
 }
 const META_LABEL={short_name:'Короткое имя',supplier:'Поставщик',vat:'НДС',barcode:'ШК упаковки',box_barcode:'ШК короба',box_qty:'В коробе, шт',boxes_per_pallet:'На паллете, кор.'};
 async function editText(pid,field){
   const row=ROWS.find(x=>x.product_id===pid); if(!row)return;
   const val=prompt(`${META_LABEL[field]} для ${row.offer_id} (текущее: ${row[field]||'—'}):`, row[field]||'');
   if(val===null)return; const v=val.trim(); if(v===(row[field]||''))return;
-  try{ await setField(pid,field,v||null); await saveMeta(pid,field,v); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
+  const prev=row[field]||'';   // прежнее значение — до setField (он правит строку в памяти)
+  try{ await setField(pid,field,v||null); await saveMeta(pid,field,v,prev); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
 }
 // === выбор ранее использованного ШК (24.12.2026): окно с полем ввода и списком значений ===
 // список — только по этому артикулу: его текущее значение + его же значения из истории изменений
@@ -394,7 +400,8 @@ async function bcSave(){
   const row=ROWS.find(x=>x.product_id===BC.pid); if(!row)return;
   bcClose();
   if(v===(row[BC.field]||''))return;
-  try{ await setField(BC.pid,BC.field,v||null); await saveMeta(BC.pid,BC.field,v); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
+  const prev=row[BC.field]||'';   // прежнее значение — до setField (он правит строку в памяти)
+  try{ await setField(BC.pid,BC.field,v||null); await saveMeta(BC.pid,BC.field,v,prev); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
 }
 document.getElementById('bcList').onclick=e=>{const it=e.target.closest('.bc-item'); if(!it)return;
   document.getElementById('bcInput').value=it.dataset.v; BC.q=it.dataset.v.trim().toLowerCase(); BC.touched=true; bcRender(); document.getElementById('bcInput').focus();};
@@ -407,7 +414,8 @@ async function editInt(pid,field){
   const n=t===''?null:Number(t.replace(/\s/g,''));
   if(n!==null&&(!Number.isInteger(n)||n<=0)){alert('Введите целое число больше 0');return;}
   if(n===(row[field]??null))return;
-  try{ await setField(pid,field,n); await saveMeta(pid,field,n===null?'':String(n)); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
+  const prev=row[field]??'';   // прежнее значение — до setField (он правит строку в памяти)
+  try{ await setField(pid,field,n); await saveMeta(pid,field,n===null?'':String(n),prev); await load(); }catch(e){alert('Не сохранилось: '+e.message);}
 }
 async function setArchived(pid,val){
   try{
