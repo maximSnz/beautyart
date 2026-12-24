@@ -302,7 +302,8 @@ async function setField(pid,field,val){
 }
 async function saveMeta(pid,field,value){
   const d0=new Date(); d0.setHours(0,0,0,0); const d1=new Date(d0); d1.setDate(d1.getDate()+1);
-  await fetch(SUPABASE_URL+`/rest/v1/product_meta_history?product_id=eq.${pid}&field=eq.${field}&created_at=gte.${d0.toISOString()}&created_at=lt.${d1.toISOString()}`,{method:'DELETE',headers:HD});
+  // удаляем только сегодняшнюю запись «закупщика»: строки фиксации текущих значений (created_by='фиксация текущего', SQL 24.12.2026) не трогаем
+  await fetch(SUPABASE_URL+`/rest/v1/product_meta_history?product_id=eq.${pid}&field=eq.${field}&created_by=eq.закупщик&created_at=gte.${d0.toISOString()}&created_at=lt.${d1.toISOString()}`,{method:'DELETE',headers:HD});
   await fetch(SUPABASE_URL+'/rest/v1/product_meta_history',{method:'POST',headers:{...HD,'Content-Type':'application/json',Prefer:'return=minimal'},body:JSON.stringify([{product_id:pid,field,value,created_by:'закупщик',created_at:new Date().toISOString()}])});
 }
 async function editSup(pid){
